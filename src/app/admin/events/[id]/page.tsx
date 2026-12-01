@@ -179,15 +179,13 @@ export default async function AdminEventEditPage({ params, searchParams }: PageP
                     >
                       {hasSets ? 'Сеты и расписание' : 'Сет и расписание'}
                     </Button>
-                    {!hasSets ? (
-                      <form action={removeFestivalRestaurant}>
-                        <input type="hidden" name="event_id" value={event.id} />
-                        <input type="hidden" name="restaurant_id" value={venue.id} />
-                        <Button type="submit" variant="ghost" size="sm">
-                          Убрать
-                        </Button>
-                      </form>
-                    ) : null}
+                    <form action={removeFestivalRestaurant}>
+                      <input type="hidden" name="event_id" value={event.id} />
+                      <input type="hidden" name="restaurant_id" value={venue.id} />
+                      <Button type="submit" variant="ghost" size="sm">
+                        Убрать с фестиваля
+                      </Button>
+                    </form>
                   </div>
                 </li>
               )

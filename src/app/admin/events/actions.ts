@@ -222,16 +222,14 @@ export async function removeFestivalRestaurant(formData: FormData) {
   const restaurantId = String(formData.get('restaurant_id') || '')
   if (!eventId || !restaurantId) redirect('/admin/events')
 
-  const { count } = await supabase
+  // Сеты и расписание фестиваля у площадки — тоже снимаем; само заведение в каталоге остаётся.
+  const { error: setsError } = await supabase
     .from('offers')
-    .select('id', { count: 'exact', head: true })
+    .delete()
     .eq('event_id', eventId)
     .eq('restaurant_id', restaurantId)
     .eq('offer_type', 'set')
-
-  if ((count ?? 0) > 0) {
-    redirect(eventPath(eventId, 'Сначала удалите сеты этого заведения'))
-  }
+  if (setsError) redirect(eventPath(eventId, explainDbError(setsError.message)))
 
   await supabase
     .from('event_venue_schedule')
@@ -246,6 +244,8 @@ export async function removeFestivalRestaurant(formData: FormData) {
     .eq('restaurant_id', restaurantId)
   if (error) redirect(eventPath(eventId, explainDbError(error.message)))
 
+  revalidateCatalogPaths()
+  await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)
   redirect(`/admin/events/${eventId}`)
 }

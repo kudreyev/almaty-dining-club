@@ -262,24 +262,6 @@ export async function saveFestivalSet(formData: FormData) {
     const estimatedValue = Math.max(0, menuValue - priceKzt)
     const dishPhotoUrl = String(formData.get('dish_photo_url') || '').trim() || null
 
-    let items: unknown = null
-    const itemsRaw = String(formData.get('items_json') || '')
-      .trim()
-      .replace(/^\uFEFF/, '')
-      .replace(/[“”]/g, '"')
-      .replace(/[‘’]/g, "'")
-    if (itemsRaw) {
-      try {
-        items = JSON.parse(itemsRaw)
-      } catch {
-        redirect(
-          venuePath(eventId, restaurantId, {
-            error: 'Состав сета: некорректный JSON. Можно очистить поле и сохранить без состава.',
-          }),
-        )
-      }
-    }
-
     const offerKey =
       String(formData.get('offer_key') || '').trim()
       || `set_${slugifyOfferKey(title)}_${Date.now().toString(36)}`
@@ -299,7 +281,6 @@ export async function saveFestivalSet(formData: FormData) {
           menu_value_kzt: menuValue,
           estimated_value: estimatedValue,
           dish_photo_url: dishPhotoUrl,
-          items,
           is_active: formData.get('is_active') === 'on',
         })
         .eq('id', offerId)
@@ -333,7 +314,6 @@ export async function saveFestivalSet(formData: FormData) {
         menu_value_kzt: menuValue,
         estimated_value: estimatedValue,
         dish_photo_url: dishPhotoUrl,
-        items,
         is_active: formData.get('is_active') === 'on',
         takeaway_only: false,
       })

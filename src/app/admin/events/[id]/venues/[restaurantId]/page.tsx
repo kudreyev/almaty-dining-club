@@ -27,7 +27,6 @@ type SetRow = {
   price_kzt: number | null
   menu_value_kzt: number | null
   dish_photo_url: string | null
-  items: unknown
   is_active: boolean
 }
 
@@ -47,7 +46,7 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
       supabase
         .from('offers')
         .select(
-          'id, offer_title, offer_terms_short, price_kzt, menu_value_kzt, dish_photo_url, items, is_active',
+          'id, offer_title, offer_terms_short, price_kzt, menu_value_kzt, dish_photo_url, is_active',
         )
         .eq('event_id', eventId)
         .eq('restaurant_id', restaurantId)
@@ -86,9 +85,6 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
   }
 
   const nextSetNumber = setList.length + 1
-  const itemsJson = editing?.items
-    ? JSON.stringify(editing.items, null, 2)
-    : '[\n  {"title":"Тост с авокадо"},\n  {"title":"Напиток на выбор","options":["латте","капучино"]}\n]'
 
   return (
     <div className="mx-auto max-w-2xl px-5 py-8">
@@ -249,15 +245,6 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             restaurantId={restaurantId}
             defaultUrl={editing?.dish_photo_url}
           />
-          <label className="block text-sm text-gray-600">
-            Состав (JSON, необязательно)
-            <textarea
-              name="items_json"
-              rows={6}
-              defaultValue={itemsJson}
-              className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 font-mono text-xs"
-            />
-          </label>
 
           <label className="flex items-center gap-2 text-sm text-gray-600">
             <input

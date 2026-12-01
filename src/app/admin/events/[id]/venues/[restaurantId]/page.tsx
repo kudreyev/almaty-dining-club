@@ -246,12 +246,19 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
           <input type="hidden" name="restaurant_id" value={restaurantId} />
           {editing ? <input type="hidden" name="offer_id" value={editing.id} /> : null}
 
-          <Input
-            name="offer_title"
-            label="Название сета"
-            defaultValue={editing?.offer_title ?? `Сет №${nextSetNumber}`}
-            required
-          />
+          <p className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-700">
+            Название:{' '}
+            <span className="font-medium text-gray-900">
+              {editing
+                ? `Сет №${
+                    setList.findIndex((s) => s.id === editing.id) + 1 || nextSetNumber
+                  }`
+                : `Сет №${nextSetNumber}`}
+            </span>
+            <span className="mt-0.5 block text-xs text-gray-500">
+              Нумерация автоматическая, по порядку добавления.
+            </span>
+          </p>
           <Textarea
             name="offer_terms_short"
             label="Состав сета"

@@ -26,16 +26,6 @@ function slugify(input: string): string {
     .slice(0, 60) || 'event'
 }
 
-/** ASCII-only key — безопаснее для unique offer_key. */
-function slugifyOfferKey(input: string): string {
-  const ascii = input
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-  return ascii || 'set'
-}
-
 function venuePath(
   eventId: string,
   restaurantId: string,
@@ -260,6 +250,28 @@ export async function removeFestivalRestaurant(formData: FormData) {
   redirect(`/admin/events/${eventId}`)
 }
 
+async function renumberVenueSets(
+  supabase: SupabaseClient,
+  eventId: string,
+  restaurantId: string,
+) {
+  const { data: rows } = await supabase
+    .from('offers')
+    .select('id')
+    .eq('event_id', eventId)
+    .eq('restaurant_id', restaurantId)
+    .eq('offer_type', 'set')
+    .order('created_at', { ascending: true })
+
+  for (let i = 0; i < (rows?.length ?? 0); i += 1) {
+    const id = rows![i].id as string
+    await supabase
+      .from('offers')
+      .update({ offer_title: `Сет №${i + 1}` })
+      .eq('id', id)
+  }
+}
+
 export async function saveFestivalSet(formData: FormData) {
   const eventId = String(formData.get('event_id') || '')
   const restaurantId = String(formData.get('restaurant_id') || '')
@@ -268,11 +280,6 @@ export async function saveFestivalSet(formData: FormData) {
     const supabase = createSupabaseAdminClient()
     const offerId = String(formData.get('offer_id') || '').trim()
     if (!eventId || !restaurantId) redirect('/admin/events')
-
-    const title = String(formData.get('offer_title') || '').trim()
-    if (!title) {
-      redirect(venuePath(eventId, restaurantId, { error: 'Укажите название сета' }))
-    }
 
     const priceKzt = parseIntField(formData.get('price_kzt'), 4000)
     // Сет ~8 000 по меню, для гостя 4 000 → выгода ~4 000
@@ -283,10 +290,6 @@ export async function saveFestivalSet(formData: FormData) {
     // Состав теперь только из текста; старый JSON items сбрасываем, чтобы карточка не показывала устаревшее.
     const items = null
 
-    const offerKey =
-      String(formData.get('offer_key') || '').trim()
-      || `set_${slugifyOfferKey(title)}_${Date.now().toString(36)}`
-
     const linkError = await ensureEventVenue(supabase, eventId, restaurantId)
     if (linkError) {
       redirect(venuePath(eventId, restaurantId, { error: linkError }))
@@ -296,7 +299,6 @@ export async function saveFestivalSet(formData: FormData) {
       const { error } = await supabase
         .from('offers')
         .update({
-          offer_title: title,
           offer_terms_short: termsShort,
           price_kzt: priceKzt,
           menu_value_kzt: menuValue,
@@ -316,12 +318,24 @@ export async function saveFestivalSet(formData: FormData) {
           }),
         )
       }
+      await renumberVenueSets(supabase, eventId, restaurantId)
       revalidateCatalogPaths()
       await revalidateRestaurantPage(supabase, restaurantId)
       revalidatePath(`/admin/events/${eventId}`)
       revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
       redirect(venuePath(eventId, restaurantId, { ok: true, setId: offerId }))
     }
+
+    const { count } = await supabase
+      .from('offers')
+      .select('id', { count: 'exact', head: true })
+      .eq('event_id', eventId)
+      .eq('restaurant_id', restaurantId)
+      .eq('offer_type', 'set')
+
+    const nextNumber = (count ?? 0) + 1
+    const title = `Сет №${nextNumber}`
+    const offerKey = `set_${nextNumber}_${Date.now().toString(36)}`
 
     const { data: created, error } = await supabase
       .from('offers')
@@ -352,6 +366,7 @@ export async function saveFestivalSet(formData: FormData) {
       )
     }
 
+    await renumberVenueSets(supabase, eventId, restaurantId)
     revalidateCatalogPaths()
     await revalidateRestaurantPage(supabase, restaurantId)
     revalidatePath(`/admin/events/${eventId}`)
@@ -417,6 +432,7 @@ export async function deleteFestivalSet(formData: FormData) {
     redirect(venuePath(eventId, restaurantId, { error: explainDbError(error.message) }))
   }
 
+  await renumberVenueSets(supabase, eventId, restaurantId)
   revalidateCatalogPaths()
   await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)

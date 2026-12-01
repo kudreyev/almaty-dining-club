@@ -39,12 +39,18 @@ function slugifyOfferKey(input: string): string {
 function venuePath(
   eventId: string,
   restaurantId: string,
-  opts?: { error?: string; ok?: boolean; setId?: string },
+  opts?: {
+    error?: string
+    ok?: boolean
+    saved?: 'set' | 'schedule'
+    setId?: string
+  },
 ) {
   const base = `/admin/events/${eventId}/venues/${restaurantId}`
   const qs = new URLSearchParams()
   if (opts?.error) qs.set('error', opts.error.slice(0, 280))
-  if (opts?.ok) qs.set('ok', '1')
+  if (opts?.saved) qs.set('saved', opts.saved)
+  else if (opts?.ok) qs.set('saved', 'set')
   if (opts?.setId) qs.set('set', opts.setId)
   const q = qs.toString()
   return q ? `${base}?${q}` : base
@@ -350,7 +356,7 @@ export async function saveFestivalSet(formData: FormData) {
     await revalidateRestaurantPage(supabase, restaurantId)
     revalidatePath(`/admin/events/${eventId}`)
     revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
-    redirect(venuePath(eventId, restaurantId, { ok: true }))
+    redirect(venuePath(eventId, restaurantId, { ok: true, setId: created.id }))
   } catch (e) {
     unstable_rethrow(e)
     const message = e instanceof Error ? e.message : 'Неизвестная ошибка при сохранении сета'
@@ -389,7 +395,7 @@ export async function saveFestivalVenueSchedule(formData: FormData) {
   await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)
   revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
-  redirect(venuePath(eventId, restaurantId, { ok: true }))
+  redirect(venuePath(eventId, restaurantId, { saved: 'schedule' }))
 }
 
 export async function deleteFestivalSet(formData: FormData) {
@@ -415,7 +421,7 @@ export async function deleteFestivalSet(formData: FormData) {
   await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)
   revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
-  redirect(venuePath(eventId, restaurantId, { ok: true }))
+  redirect(`/admin/events/${eventId}/venues/${restaurantId}`)
 }
 
 async function saveVenueSchedule(

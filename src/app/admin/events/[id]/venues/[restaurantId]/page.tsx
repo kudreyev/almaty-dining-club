@@ -14,10 +14,20 @@ import {
   type ScheduleDayState,
 } from '@/components/admin/event-schedule-fields'
 import { SetDishPhotoField } from '@/components/admin/set-dish-photo-field'
+import {
+  SaveSetSubmitButton,
+  ScrollToSetForm,
+} from '@/components/admin/set-form-feedback'
 
 type PageProps = {
   params: Promise<{ id: string; restaurantId: string }>
-  searchParams: Promise<{ set?: string; new?: string; error?: string; ok?: string }>
+  searchParams: Promise<{
+    set?: string
+    new?: string
+    error?: string
+    ok?: string
+    saved?: string
+  }>
 }
 
 type SetRow = {
@@ -85,6 +95,8 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
   }
 
   const nextSetNumber = setList.length + 1
+  const setSaved = sp.saved === 'set' || sp.ok === '1'
+  const scheduleSaved = sp.saved === 'schedule'
 
   return (
     <div className="mx-auto max-w-2xl px-5 py-8">
@@ -105,18 +117,18 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
         </div>
       ) : null}
 
-      {sp.ok === '1' ? (
-        <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Сет сохранён.
-        </div>
-      ) : null}
-
       <Card padding="lg" className="space-y-4">
         <h2 className="text-lg font-semibold">Расписание подачи сета</h2>
-        <p className="text-sm text-gray-500">
-          Дни и часы именно для фестиваля — можно задать отдельно от обычного
-          времени работы заведения. Действует на все сеты этой площадки.
-        </p>
+        {scheduleSaved ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+            ✓ Расписание сохранено
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">
+            Дни и часы именно для фестиваля — можно задать отдельно от обычного
+            времени работы заведения. Действует на все сеты этой площадки.
+          </p>
+        )}
         <form action={saveFestivalVenueSchedule} className="space-y-4">
           <input type="hidden" name="event_id" value={eventId} />
           <input type="hidden" name="restaurant_id" value={restaurantId} />
@@ -145,16 +157,26 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
           <ul className="space-y-2">
             {setList.map((set, index) => {
               const active = editing?.id === set.id
+              const justSaved = setSaved && active
               return (
                 <li
                   key={set.id}
                   className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
-                    active ? 'border-gray-300 bg-gray-50' : 'border-gray-100'
+                    justSaved
+                      ? 'border-emerald-300 bg-emerald-50'
+                      : active
+                        ? 'border-gray-300 bg-gray-50'
+                        : 'border-gray-100'
                   }`}
                 >
                   <div>
                     <p className="font-medium">
                       {set.offer_title}
+                      {justSaved ? (
+                        <span className="ml-2 text-xs font-medium text-emerald-700">
+                          сохранено
+                        </span>
+                      ) : null}
                       {!set.is_active ? (
                         <span className="ml-2 text-xs font-normal text-gray-400">выкл</span>
                       ) : null}
@@ -198,15 +220,23 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
         ) : null}
       </Card>
 
-      <Card padding="lg" className="mt-6 space-y-4">
+      <Card id="set-form-card" padding="lg" className="mt-6 space-y-4 scroll-mt-4">
+        <ScrollToSetForm enabled={setSaved || Boolean(sp.error)} />
         <h2 className="text-lg font-semibold">
           {editing ? 'Редактировать сет' : 'Добавить сет'}
         </h2>
-        <p className="text-sm text-gray-500">
-          {editing
-            ? 'Сохраняет изменения выбранного сета.'
-            : 'Форма создаёт новый сет. Чтобы править существующий — нажмите «Изменить» в списке.'}
-        </p>
+        {setSaved ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+            ✓ Сет сохранён
+            {editing?.offer_title ? `: ${editing.offer_title}` : ''}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">
+            {editing
+              ? 'Сохраняет изменения выбранного сета.'
+              : 'Форма создаёт новый сет. Чтобы править существующий — нажмите «Изменить» в списке.'}
+          </p>
+        )}
         <form
           key={editing?.id ?? 'new'}
           action={saveFestivalSet}
@@ -264,9 +294,7 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             Сет активен
           </label>
 
-          <Button type="submit" className="w-full">
-            {editing ? 'Сохранить изменения' : 'Добавить сет'}
-          </Button>
+          <SaveSetSubmitButton editing={Boolean(editing)} />
         </form>
       </Card>
     </div>

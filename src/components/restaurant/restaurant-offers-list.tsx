@@ -1,6 +1,8 @@
 'use client'
 
-import { Clock } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Clock, X } from 'lucide-react'
 import {
   formatEstimatedValue,
   formatOfferTitle,
@@ -147,6 +149,7 @@ type OfferCardProps = {
 
 function OfferCard(props: OfferCardProps) {
   const { offer, showSetNumber = false, setIndex } = props
+  const [photoOpen, setPhotoOpen] = useState(false)
   const isSet = isFestivalSetOffer(offer)
   const title = isSet
     ? formatSetOfferTitle(offer.event_name, {
@@ -171,9 +174,12 @@ function OfferCard(props: OfferCardProps) {
       }}
     >
       {hasPhoto ? (
-        <div
+        <button
+          type="button"
+          onClick={() => setPhotoOpen(true)}
           className="relative shrink-0 overflow-hidden"
           style={{ width: 'clamp(100px, 30vw, 120px)' }}
+          aria-label="Открыть фото"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -196,7 +202,15 @@ function OfferCard(props: OfferCardProps) {
           >
             {typeBadge.label}
           </span>
-        </div>
+        </button>
+      ) : null}
+
+      {photoOpen && offer.dish_photo_url ? (
+        <OfferPhotoLightbox
+          src={offer.dish_photo_url}
+          alt={offer.offer_title}
+          onClose={() => setPhotoOpen(false)}
+        />
       ) : null}
 
       <div className="min-w-0 flex-1" style={{ padding: '14px 16px' }}>
@@ -381,4 +395,64 @@ function formatTypeBadge(offer: RestaurantOffer): { label: string; bg: string } 
     }
   }
   return { label: 'В подарок', bg: '#0F6E56' }
+}
+
+function OfferPhotoLightbox({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string
+  alt: string
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Фото сета"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Закрыть"
+        className="absolute right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+      >
+        <X size={22} />
+      </button>
+
+      <div
+        className="relative max-h-[90vh] max-w-[95vw]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={alt}
+          className="max-h-[90vh] max-w-[95vw] rounded-lg object-contain"
+        />
+      </div>
+    </div>,
+    document.body,
+  )
 }

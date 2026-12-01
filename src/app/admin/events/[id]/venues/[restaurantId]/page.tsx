@@ -13,6 +13,7 @@ import {
   EventScheduleFields,
   type ScheduleDayState,
 } from '@/components/admin/event-schedule-fields'
+import { SetDishPhotoField } from '@/components/admin/set-dish-photo-field'
 
 type PageProps = {
   params: Promise<{ id: string; restaurantId: string }>
@@ -25,6 +26,7 @@ type SetRow = {
   offer_terms_short: string | null
   price_kzt: number | null
   menu_value_kzt: number | null
+  dish_photo_url: string | null
   items: unknown
   is_active: boolean
 }
@@ -44,7 +46,9 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
         .maybeSingle(),
       supabase
         .from('offers')
-        .select('id, offer_title, offer_terms_short, price_kzt, menu_value_kzt, items, is_active')
+        .select(
+          'id, offer_title, offer_terms_short, price_kzt, menu_value_kzt, dish_photo_url, items, is_active',
+        )
         .eq('event_id', eventId)
         .eq('restaurant_id', restaurantId)
         .eq('offer_type', 'set')
@@ -236,9 +240,14 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             label="Цена по меню (для выгоды), ₸"
             defaultValue={
               editing?.menu_value_kzt
-              ?? (editing?.price_kzt ?? event.set_price_kzt) + 2000
+              ?? (editing?.price_kzt ?? event.set_price_kzt) + 4000
             }
+            hint="Выгода = меню − цена гостя. Обычно меню ≈ 8 000 при цене 4 000."
             required
+          />
+          <SetDishPhotoField
+            restaurantId={restaurantId}
+            defaultUrl={editing?.dish_photo_url}
           />
           <label className="block text-sm text-gray-600">
             Состав (JSON, необязательно)

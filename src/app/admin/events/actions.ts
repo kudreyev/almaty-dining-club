@@ -253,9 +253,11 @@ export async function saveFestivalSet(formData: FormData) {
       redirect(venuePath(eventId, restaurantId, { error: 'Укажите название сета' }))
     }
 
-    const priceKzt = parseIntField(formData.get('price_kzt'), 3500)
-    const menuValue = parseIntField(formData.get('menu_value_kzt'), priceKzt + 2000)
+    const priceKzt = parseIntField(formData.get('price_kzt'), 4000)
+    // Сет ~8 000 по меню, для гостя 4 000 → выгода ~4 000
+    const menuValue = parseIntField(formData.get('menu_value_kzt'), priceKzt + 4000)
     const estimatedValue = Math.max(0, menuValue - priceKzt)
+    const dishPhotoUrl = String(formData.get('dish_photo_url') || '').trim() || null
 
     let items: unknown = null
     const itemsRaw = String(formData.get('items_json') || '')
@@ -293,6 +295,7 @@ export async function saveFestivalSet(formData: FormData) {
           price_kzt: priceKzt,
           menu_value_kzt: menuValue,
           estimated_value: estimatedValue,
+          dish_photo_url: dishPhotoUrl,
           items,
           is_active: formData.get('is_active') === 'on',
         })
@@ -326,6 +329,7 @@ export async function saveFestivalSet(formData: FormData) {
         price_kzt: priceKzt,
         menu_value_kzt: menuValue,
         estimated_value: estimatedValue,
+        dish_photo_url: dishPhotoUrl,
         items,
         is_active: formData.get('is_active') === 'on',
         takeaway_only: false,

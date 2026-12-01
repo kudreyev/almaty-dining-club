@@ -8,7 +8,7 @@ import {
   isFestivalSetOffer,
   type OfferType,
 } from '@/lib/offers'
-import { formatSetPrice, parseSetItems, type SetItem } from '@/lib/events'
+import { parseSetItems, type SetItem } from '@/lib/events'
 import { trackGoal } from '@/lib/analytics-client'
 import {
   META_OFFER_DEFAULT_VALUE_KZT,
@@ -221,18 +221,15 @@ function OfferCard(props: OfferCardProps) {
           {title}
         </h3>
 
-        {isSet && typeof offer.price_kzt === 'number' ? (
-          <p className="mb-2 text-sm font-semibold" style={{ color: accent }}>
-            К оплате {formatSetPrice(offer.price_kzt)}
-          </p>
-        ) : null}
-
         {isSet && items.length > 0 ? (
           <ul className="mb-2 space-y-0.5 text-xs text-neutral-600">
             {items.map((item) => (
-              <li key={item.title}>
-                {item.title}
-                {item.options?.length ? ` (${item.options.join(', ')})` : ''}
+              <li key={item.title} className="flex gap-1.5">
+                <span aria-hidden="true">•</span>
+                <span>
+                  {item.title}
+                  {item.options?.length ? ` (${item.options.join(', ')})` : ''}
+                </span>
               </li>
             ))}
           </ul>
@@ -379,7 +376,7 @@ function formatTypeBadge(offer: RestaurantOffer): { label: string; bg: string } 
   }
   if (isFestivalSetOffer(offer)) {
     return {
-      label: formatSetOfferTitle(offer.event_name),
+      label: (offer.event_name?.trim() || 'KudaFest').toUpperCase(),
       bg: offer.accent_color || '#5B21B6',
     }
   }

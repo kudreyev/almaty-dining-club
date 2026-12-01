@@ -281,10 +281,15 @@ export async function saveFestivalSet(formData: FormData) {
     const offerId = String(formData.get('offer_id') || '').trim()
     if (!eventId || !restaurantId) redirect('/admin/events')
 
-    const priceKzt = parseIntField(formData.get('price_kzt'), 4000)
-    // Сет ~8 000 по меню, для гостя 4 000 → выгода ~4 000
-    const menuValue = parseIntField(formData.get('menu_value_kzt'), priceKzt + 4000)
-    const estimatedValue = Math.max(0, menuValue - priceKzt)
+    const { data: eventRow } = await supabase
+      .from('events')
+      .select('set_price_kzt')
+      .eq('id', eventId)
+      .maybeSingle<{ set_price_kzt: number }>()
+    // Цена гостя = цена фестиваля; выгода такая же; по меню = ×2.
+    const priceKzt = Math.max(0, Number(eventRow?.set_price_kzt) || 4000)
+    const estimatedValue = priceKzt
+    const menuValue = priceKzt * 2
     const dishPhotoUrl = String(formData.get('dish_photo_url') || '').trim() || null
     const termsShort = String(formData.get('offer_terms_short') || '')
     // Состав теперь только из текста; старый JSON items сбрасываем, чтобы карточка не показывала устаревшее.

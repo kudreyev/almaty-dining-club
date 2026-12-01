@@ -7,7 +7,7 @@ import {
 } from '../../../actions'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input, Textarea } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/input'
 import { formatSetPrice } from '@/lib/events'
 import {
   EventScheduleFields,
@@ -35,7 +35,6 @@ type SetRow = {
   offer_title: string
   offer_terms_short: string | null
   price_kzt: number | null
-  menu_value_kzt: number | null
   dish_photo_url: string | null
   is_active: boolean
 }
@@ -56,7 +55,7 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
       supabase
         .from('offers')
         .select(
-          'id, offer_title, offer_terms_short, price_kzt, menu_value_kzt, dish_photo_url, is_active',
+          'id, offer_title, offer_terms_short, price_kzt, dish_photo_url, is_active',
         )
         .eq('event_id', eventId)
         .eq('restaurant_id', restaurantId)
@@ -267,24 +266,15 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             placeholder={'- Суп-лапша по-домашнему\n- Бургер Kazbeef\n- Напиток на выбор'}
             hint="Каждая позиция с новой строки — на карточке покажется буллетами."
           />
-          <Input
-            name="price_kzt"
-            type="number"
-            label="Цена для гостя, ₸"
-            defaultValue={editing?.price_kzt ?? event.set_price_kzt}
-            required
-          />
-          <Input
-            name="menu_value_kzt"
-            type="number"
-            label="Цена по меню (для выгоды), ₸"
-            defaultValue={
-              editing?.menu_value_kzt
-              ?? (editing?.price_kzt ?? event.set_price_kzt) + 4000
-            }
-            hint="Выгода = меню − цена гостя. Обычно меню ≈ 8 000 при цене 4 000."
-            required
-          />
+          <p className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm text-gray-700">
+            Цена для гостя:{' '}
+            <span className="font-medium text-gray-900">
+              {formatSetPrice(event.set_price_kzt)}
+            </span>
+            <span className="mt-0.5 block text-xs text-gray-500">
+              Из настройки фестиваля. Выгода = эта же сумма, по меню ≈ ×2.
+            </span>
+          </p>
           <SetDishPhotoField
             key={editing?.id ?? 'new-photo'}
             restaurantId={restaurantId}

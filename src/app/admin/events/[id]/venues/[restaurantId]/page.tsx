@@ -207,7 +207,11 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             ? 'Сохраняет изменения выбранного сета.'
             : 'Форма создаёт новый сет. Чтобы править существующий — нажмите «Изменить» в списке.'}
         </p>
-        <form action={saveFestivalSet} className="space-y-4">
+        <form
+          key={editing?.id ?? 'new'}
+          action={saveFestivalSet}
+          className="space-y-4"
+        >
           <input type="hidden" name="event_id" value={eventId} />
           <input type="hidden" name="restaurant_id" value={restaurantId} />
           {editing ? <input type="hidden" name="offer_id" value={editing.id} /> : null}
@@ -242,6 +246,7 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             required
           />
           <SetDishPhotoField
+            key={editing?.id ?? 'new-photo'}
             restaurantId={restaurantId}
             defaultUrl={editing?.dish_photo_url}
           />

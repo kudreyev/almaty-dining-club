@@ -186,24 +186,23 @@ export function hasCatalogActiveOffers<T extends CatalogOfferLike>(
 }
 
 /**
- * Заголовок сета: «KudaFest сет» или «KudaFest сет №1», если сетов в заведении больше одного.
- * Номер берётся из offer_title («Сет №1») или из index (0-based).
+ * Заголовок сета на карточке: «Сет» или «Сет №1», если сетов в заведении больше одного.
+ * Название фестиваля — в бейдже, не в заголовке. Номер из offer_title или index (0-based).
  */
 export function formatSetOfferTitle(
-  eventName?: string | null,
+  _eventName?: string | null,
   options?: {
     showNumber?: boolean
     offerTitle?: string | null
     index?: number
   },
 ): string {
-  const name = (eventName?.trim() || 'KudaFest')
-  if (!options?.showNumber) return `${name} сет`
+  if (!options?.showNumber) return 'Сет'
 
   const fromTitle = options.offerTitle?.match(/№\s*(\d+)/i)?.[1]
   const num =
     fromTitle ?? (options.index != null ? String(options.index + 1) : null)
-  return num ? `${name} сет №${num}` : `${name} сет`
+  return num ? `Сет №${num}` : 'Сет'
 }
 
 /** Сет фестиваля в данных: тип set или привязка к event. */

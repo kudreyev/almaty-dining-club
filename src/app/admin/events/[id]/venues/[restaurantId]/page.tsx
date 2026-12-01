@@ -7,7 +7,7 @@ import {
 } from '../../../actions'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Input, Textarea } from '@/components/ui/input'
 import { formatSetPrice } from '@/lib/events'
 import {
   EventScheduleFields,
@@ -222,10 +222,13 @@ export default async function AdminEventVenuePage({ params, searchParams }: Page
             defaultValue={editing?.offer_title ?? `Сет №${nextSetNumber}`}
             required
           />
-          <Input
+          <Textarea
             name="offer_terms_short"
-            label="Краткое описание"
+            label="Состав сета"
+            rows={6}
             defaultValue={editing?.offer_terms_short ?? ''}
+            placeholder={'- Суп-лапша по-домашнему\n- Бургер Kazbeef\n- Напиток на выбор'}
+            hint="Каждая позиция с новой строки — на карточке покажется буллетами."
           />
           <Input
             name="price_kzt"

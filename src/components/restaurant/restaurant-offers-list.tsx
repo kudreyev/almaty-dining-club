@@ -161,6 +161,10 @@ function OfferCard(props: OfferCardProps) {
   const benefitLabel = formatEstimatedValue(offer.estimated_value)
   const typeBadge = formatTypeBadge(offer)
   const items = offer.items ?? parseSetItems(undefined)
+  const termLines = (offer.offer_terms_short ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^[-•*]\s+/, ''))
+    .filter(Boolean)
   const hasPhoto = Boolean(offer.dish_photo_url)
   const accent = offer.accent_color || FESTIVAL_ACCENT_COLOR
 
@@ -244,6 +248,15 @@ function OfferCard(props: OfferCardProps) {
                   {item.title}
                   {item.options?.length ? ` (${item.options.join(', ')})` : ''}
                 </span>
+              </li>
+            ))}
+          </ul>
+        ) : isSet && termLines.length > 0 ? (
+          <ul className="mb-2 space-y-0.5 text-xs text-neutral-600">
+            {termLines.map((line) => (
+              <li key={line} className="flex gap-1.5">
+                <span aria-hidden="true">•</span>
+                <span>{line}</span>
               </li>
             ))}
           </ul>

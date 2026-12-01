@@ -33,7 +33,7 @@ export default async function AdminEventNewPage() {
             defaultValue={3500}
             required
           />
-          <Input name="accent_color" label="Accent color" defaultValue="#0F766E" />
+          <Input name="accent_color" label="Accent color" defaultValue="#DC4F40" />
           <Input
             name="max_sets_per_venue_per_day"
             type="number"

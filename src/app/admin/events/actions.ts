@@ -5,6 +5,7 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdmin } from '@/lib/admin'
 import { revalidateCatalogPaths } from '@/lib/revalidate-catalog'
 import { DEFAULT_CITY, isCity } from '@/lib/cities'
+import { FESTIVAL_ACCENT_COLOR } from '@/lib/events'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -98,7 +99,8 @@ export async function createEvent(formData: FormData) {
     starts_at: String(formData.get('starts_at') || ''),
     ends_at: String(formData.get('ends_at') || ''),
     set_price_kzt: parseIntField(formData.get('set_price_kzt'), 3500),
-    accent_color: String(formData.get('accent_color') || '#5B21B6').trim() || '#5B21B6',
+    accent_color:
+      String(formData.get('accent_color') || FESTIVAL_ACCENT_COLOR).trim() || FESTIVAL_ACCENT_COLOR,
     logo_url: String(formData.get('logo_url') || '').trim() || null,
     is_published: formData.get('is_published') === 'on',
     max_sets_per_venue_per_day: Math.max(1, parseIntField(formData.get('max_sets_per_venue_per_day'), 1)),
@@ -136,7 +138,8 @@ export async function updateEvent(formData: FormData) {
     starts_at: String(formData.get('starts_at') || ''),
     ends_at: String(formData.get('ends_at') || ''),
     set_price_kzt: parseIntField(formData.get('set_price_kzt'), 3500),
-    accent_color: String(formData.get('accent_color') || '#5B21B6').trim() || '#5B21B6',
+    accent_color:
+      String(formData.get('accent_color') || FESTIVAL_ACCENT_COLOR).trim() || FESTIVAL_ACCENT_COLOR,
     logo_url: String(formData.get('logo_url') || '').trim() || null,
     is_published: formData.get('is_published') === 'on',
     max_sets_per_venue_per_day: Math.max(1, parseIntField(formData.get('max_sets_per_venue_per_day'), 1)),

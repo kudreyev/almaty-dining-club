@@ -9,6 +9,9 @@ import {
 import { getTodayDateStringInTz } from '@/lib/offers'
 import type { City } from '@/lib/cities'
 
+/** Бренд-красный kudafest.kz (rgb(220, 79, 64)). */
+export const FESTIVAL_ACCENT_COLOR = '#DC4F40'
+
 export type FestivalEvent = {
   id: string
   slug: string

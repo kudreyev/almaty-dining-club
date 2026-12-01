@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { FESTIVAL_ACCENT_COLOR } from '@/lib/events'
 import { formatEstimatedValue, type OfferType } from '@/lib/offers'
 import type { PopularOffer } from '@/lib/home/popular-offers'
 
@@ -8,7 +9,7 @@ type PopularOffersProps = {
 
 function badge(offerType: OfferType): { label: string; bg: string } {
   if (offerType === '2for1') return { label: '1+1', bg: '#D85A30' }
-  if (offerType === 'set') return { label: 'Сет', bg: '#5B21B6' }
+  if (offerType === 'set') return { label: 'Сет', bg: FESTIVAL_ACCENT_COLOR }
   return { label: 'В подарок', bg: '#0F6E56' }
 }
 

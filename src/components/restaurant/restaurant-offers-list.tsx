@@ -10,7 +10,7 @@ import {
   isFestivalSetOffer,
   type OfferType,
 } from '@/lib/offers'
-import { parseSetItems, type SetItem } from '@/lib/events'
+import { FESTIVAL_ACCENT_COLOR, parseSetItems, type SetItem } from '@/lib/events'
 import { trackGoal } from '@/lib/analytics-client'
 import {
   META_OFFER_DEFAULT_VALUE_KZT,
@@ -162,7 +162,7 @@ function OfferCard(props: OfferCardProps) {
   const typeBadge = formatTypeBadge(offer)
   const items = offer.items ?? parseSetItems(undefined)
   const hasPhoto = Boolean(offer.dish_photo_url)
-  const accent = offer.accent_color || '#5B21B6'
+  const accent = offer.accent_color || FESTIVAL_ACCENT_COLOR
 
   return (
     <div
@@ -349,7 +349,7 @@ function OfferCta({
 
   const redeemPath = `/app/redeem/${restaurantId}/${offer.id}`
   const href = isMember ? redeemPath : `/login?next=${encodeURIComponent(redeemPath)}`
-  const accent = offer.accent_color || '#D85A30'
+  const accent = offer.accent_color || FESTIVAL_ACCENT_COLOR
 
   return (
     <a
@@ -391,7 +391,7 @@ function formatTypeBadge(offer: RestaurantOffer): { label: string; bg: string } 
   if (isFestivalSetOffer(offer)) {
     return {
       label: (offer.event_name?.trim() || 'KudaFest').toUpperCase(),
-      bg: offer.accent_color || '#5B21B6',
+      bg: offer.accent_color || FESTIVAL_ACCENT_COLOR,
     }
   }
   return { label: 'В подарок', bg: '#0F6E56' }

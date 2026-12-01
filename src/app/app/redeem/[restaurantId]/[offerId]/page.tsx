@@ -16,6 +16,7 @@ import {
   type OfferUsableHour,
 } from '@/lib/offers'
 import {
+  FESTIVAL_ACCENT_COLOR,
   formatSetPrice,
   getSetServingStatus,
   isEventActiveNow,
@@ -194,7 +195,7 @@ export default async function RedeemPage({ params, searchParams }: PageProps) {
     ? null
     : (setCtaLabel ?? usableStatus.label ?? 'Сейчас недоступно')
 
-  const accent = event?.accent_color ?? '#5B21B6'
+  const accent = event?.accent_color ?? FESTIVAL_ACCENT_COLOR
   const price = offer.price_kzt ?? event?.set_price_kzt ?? null
   const isSet = offer.offer_type === 'set'
 

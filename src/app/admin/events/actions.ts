@@ -85,6 +85,18 @@ async function ensureEventVenue(
   return error ? explainDbError(error.message) : null
 }
 
+async function revalidateRestaurantPage(
+  supabase: SupabaseClient,
+  restaurantId: string,
+) {
+  const { data } = await supabase
+    .from('restaurants')
+    .select('slug')
+    .eq('id', restaurantId)
+    .maybeSingle<{ slug: string }>()
+  if (data?.slug) revalidatePath(`/r/${data.slug}`)
+}
+
 export async function createEvent(formData: FormData) {
   await requireAdmin()
   const supabase = createSupabaseAdminClient()
@@ -261,6 +273,9 @@ export async function saveFestivalSet(formData: FormData) {
     const menuValue = parseIntField(formData.get('menu_value_kzt'), priceKzt + 4000)
     const estimatedValue = Math.max(0, menuValue - priceKzt)
     const dishPhotoUrl = String(formData.get('dish_photo_url') || '').trim() || null
+    const termsShort = String(formData.get('offer_terms_short') || '')
+    // Состав теперь только из текста; старый JSON items сбрасываем, чтобы карточка не показывала устаревшее.
+    const items = null
 
     const offerKey =
       String(formData.get('offer_key') || '').trim()
@@ -276,11 +291,12 @@ export async function saveFestivalSet(formData: FormData) {
         .from('offers')
         .update({
           offer_title: title,
-          offer_terms_short: String(formData.get('offer_terms_short') || ''),
+          offer_terms_short: termsShort,
           price_kzt: priceKzt,
           menu_value_kzt: menuValue,
           estimated_value: estimatedValue,
           dish_photo_url: dishPhotoUrl,
+          items,
           is_active: formData.get('is_active') === 'on',
         })
         .eq('id', offerId)
@@ -295,6 +311,7 @@ export async function saveFestivalSet(formData: FormData) {
         )
       }
       revalidateCatalogPaths()
+      await revalidateRestaurantPage(supabase, restaurantId)
       revalidatePath(`/admin/events/${eventId}`)
       revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
       redirect(venuePath(eventId, restaurantId, { ok: true, setId: offerId }))
@@ -308,12 +325,13 @@ export async function saveFestivalSet(formData: FormData) {
         offer_type: 'set',
         offer_key: offerKey,
         offer_title: title,
-        offer_terms_short: String(formData.get('offer_terms_short') || ''),
+        offer_terms_short: termsShort,
         offer_terms_full: '',
         price_kzt: priceKzt,
         menu_value_kzt: menuValue,
         estimated_value: estimatedValue,
         dish_photo_url: dishPhotoUrl,
+        items,
         is_active: formData.get('is_active') === 'on',
         takeaway_only: false,
       })
@@ -329,6 +347,7 @@ export async function saveFestivalSet(formData: FormData) {
     }
 
     revalidateCatalogPaths()
+    await revalidateRestaurantPage(supabase, restaurantId)
     revalidatePath(`/admin/events/${eventId}`)
     revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
     redirect(venuePath(eventId, restaurantId, { ok: true }))
@@ -367,6 +386,7 @@ export async function saveFestivalVenueSchedule(formData: FormData) {
     .eq('id', restaurantId)
 
   revalidateCatalogPaths()
+  await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)
   revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
   redirect(venuePath(eventId, restaurantId, { ok: true }))
@@ -392,6 +412,7 @@ export async function deleteFestivalSet(formData: FormData) {
   }
 
   revalidateCatalogPaths()
+  await revalidateRestaurantPage(supabase, restaurantId)
   revalidatePath(`/admin/events/${eventId}`)
   revalidatePath(`/admin/events/${eventId}/venues/${restaurantId}`)
   redirect(venuePath(eventId, restaurantId, { ok: true }))

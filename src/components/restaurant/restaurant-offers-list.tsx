@@ -239,7 +239,16 @@ function OfferCard(props: OfferCardProps) {
           {title}
         </h3>
 
-        {isSet && items.length > 0 ? (
+        {isSet && termLines.length > 0 ? (
+          <ul className="mb-2 space-y-0.5 text-xs text-neutral-600">
+            {termLines.map((line) => (
+              <li key={line} className="flex gap-1.5">
+                <span aria-hidden="true">•</span>
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        ) : isSet && items.length > 0 ? (
           <ul className="mb-2 space-y-0.5 text-xs text-neutral-600">
             {items.map((item) => (
               <li key={item.title} className="flex gap-1.5">
@@ -248,15 +257,6 @@ function OfferCard(props: OfferCardProps) {
                   {item.title}
                   {item.options?.length ? ` (${item.options.join(', ')})` : ''}
                 </span>
-              </li>
-            ))}
-          </ul>
-        ) : isSet && termLines.length > 0 ? (
-          <ul className="mb-2 space-y-0.5 text-xs text-neutral-600">
-            {termLines.map((line) => (
-              <li key={line} className="flex gap-1.5">
-                <span aria-hidden="true">•</span>
-                <span>{line}</span>
               </li>
             ))}
           </ul>

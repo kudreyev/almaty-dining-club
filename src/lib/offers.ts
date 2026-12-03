@@ -11,6 +11,8 @@ export type OfferType = '2for1' | 'compliment' | 'set'
 export type CatalogOfferLike = {
   is_active: boolean
   end_date?: string | null
+  offer_type?: string | null
+  event_id?: string | null
 }
 
 export type OfferUsableHour = {
@@ -167,6 +169,8 @@ export function isOfferCatalogActive(
   todayString: string,
 ): boolean {
   if (!offer.is_active) return false
+  // Срок фестивального сета задаёт events.starts_at/ends_at, не offers.end_date.
+  if (isFestivalSetOffer(offer)) return true
   if (!offer.end_date) return true
   return offer.end_date >= todayString
 }

@@ -310,6 +310,7 @@ export async function saveFestivalSet(formData: FormData) {
           estimated_value: estimatedValue,
           dish_photo_url: dishPhotoUrl,
           items,
+          end_date: null,
           is_active: formData.get('is_active') === 'on',
         })
         .eq('id', offerId)
@@ -357,6 +358,7 @@ export async function saveFestivalSet(formData: FormData) {
         estimated_value: estimatedValue,
         dish_photo_url: dishPhotoUrl,
         items,
+        end_date: null,
         is_active: formData.get('is_active') === 'on',
         takeaway_only: false,
       })

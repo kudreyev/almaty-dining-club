@@ -18,9 +18,12 @@ type Props = {
   offers: Set<OfferType>
   cuisines: Set<string>
   cuisineOptions: string[]
+  festivalActive?: boolean
+  festivalLabel?: string | null
   onToggleOpenNow: () => void
   onToggleOffer: (offer: OfferType) => void
   onToggleCuisine: (cuisine: string) => void
+  onToggleFestival?: () => void
   sortMode: SortMode
   distanceDisabled: boolean
   onSortModeChange: (mode: SortMode) => void
@@ -34,9 +37,12 @@ export function FilterChipsBar({
   offers,
   cuisines,
   cuisineOptions,
+  festivalActive = false,
+  festivalLabel = null,
   onToggleOpenNow,
   onToggleOffer,
   onToggleCuisine,
+  onToggleFestival,
   sortMode,
   distanceDisabled,
   onSortModeChange,
@@ -148,6 +154,16 @@ export function FilterChipsBar({
             >
               Открыто сейчас
             </Chip>
+
+            {festivalLabel && onToggleFestival ? (
+              <Chip
+                active={festivalActive}
+                onClick={onToggleFestival}
+                onFocus={handleChipFocus}
+              >
+                {festivalLabel}
+              </Chip>
+            ) : null}
 
             <Chip
               active={offers.has('2for1')}

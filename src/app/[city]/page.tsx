@@ -57,7 +57,12 @@ export default async function CityCatalogPage({ params }: PageProps) {
     </div>
   ) : null
 
-  const { restaurantsWithStatus, cuisineOptions, activeEvent } = restaurantsData
+  const {
+    restaurantsWithStatus,
+    festivalRestaurantsWithStatus,
+    cuisineOptions,
+    activeEvent,
+  } = restaurantsData
   const totalVenues = restaurantsWithStatus.length
   const venuesWord = pluralizeRu(totalVenues, [
     'заведение',
@@ -76,6 +81,8 @@ export default async function CityCatalogPage({ params }: PageProps) {
     <div id="venues" className="mx-auto max-w-6xl px-5 py-8 md:py-12">
       <VenuesSection
         restaurants={restaurantsWithStatus}
+        festivalRestaurants={festivalRestaurantsWithStatus}
+        festivalLabel={activeEvent?.name ?? null}
         cuisineOptions={cuisineOptions}
         city={city}
         title={venuesSectionTitle}

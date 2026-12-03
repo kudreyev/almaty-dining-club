@@ -24,13 +24,16 @@ import type { City } from '@/lib/cities'
 
 type Props = {
   restaurants: RestaurantWithStatus[]
+  festivalRestaurants?: RestaurantWithStatus[]
+  festivalLabel?: string | null
   cuisineOptions: string[]
   city: City
   title?: string
 }
 
-function parseFilters(sp: URLSearchParams): FilterState {
+function parseFilters(sp: URLSearchParams): FilterState & { festivalTab: boolean } {
   const openNow = sp.get('open') === '1'
+  const festivalTab = sp.get('tab') === 'festival'
 
   const offers = new Set<OfferType>()
   for (const x of (sp.get('offers') ?? '').split(',')) {
@@ -45,14 +48,20 @@ function parseFilters(sp: URLSearchParams): FilterState {
       .filter(Boolean)
   )
 
-  return { openNow, nearby: false, offers, cuisines }
+  return { openNow, nearby: false, offers, cuisines, festivalTab }
 }
 
-function serializeFilters(filters: FilterState, base: URLSearchParams): URLSearchParams {
+function serializeFilters(
+  filters: FilterState & { festivalTab?: boolean },
+  base: URLSearchParams,
+): URLSearchParams {
   const sp = new URLSearchParams(base.toString())
 
   if (filters.openNow) sp.set('open', '1')
   else sp.delete('open')
+
+  if (filters.festivalTab) sp.set('tab', 'festival')
+  else sp.delete('tab')
 
   if (filters.offers.size > 0) sp.set('offers', Array.from(filters.offers).join(','))
   else sp.delete('offers')
@@ -80,6 +89,8 @@ function getRestaurantPrimaryCoords(restaurant: RestaurantWithStatus): { lat: nu
 
 export function VenuesSection({
   restaurants,
+  festivalRestaurants = [],
+  festivalLabel = null,
   cuisineOptions,
   city,
   title = 'Заведения',
@@ -92,6 +103,8 @@ export function VenuesSection({
     () => parseFilters(new URLSearchParams(searchParams.toString())),
     [searchParams]
   )
+  const festivalTab = Boolean(festivalLabel) && filters.festivalTab
+  const sourceRestaurants = festivalTab ? festivalRestaurants : restaurants
 
   const {
     sortMode,
@@ -104,7 +117,7 @@ export function VenuesSection({
   } = useHomeSort()
 
   const updateFilters = useCallback(
-    (next: FilterState) => {
+    (next: FilterState & { festivalTab?: boolean }) => {
       const nextSp = serializeFilters(next, new URLSearchParams(searchParams.toString()))
       const qs = nextSp.toString()
       const url = qs ? `${pathname}?${qs}` : pathname
@@ -117,12 +130,21 @@ export function VenuesSection({
     updateFilters({ ...filters, openNow: !filters.openNow })
   }, [filters, updateFilters])
 
+  const handleToggleFestival = useCallback(() => {
+    // Вкладка фестиваля взаимоисключающая с клубными оффер-фильтрами.
+    updateFilters({
+      ...filters,
+      festivalTab: !filters.festivalTab,
+      offers: new Set(),
+    })
+  }, [filters, updateFilters])
+
   const handleToggleOffer = useCallback(
     (offer: OfferType) => {
       const next = new Set(filters.offers)
       if (next.has(offer)) next.delete(offer)
       else next.add(offer)
-      updateFilters({ ...filters, offers: next })
+      updateFilters({ ...filters, offers: next, festivalTab: false })
     },
     [filters, updateFilters]
   )
@@ -138,22 +160,26 @@ export function VenuesSection({
   )
 
   const enriched = useMemo(() => {
-    return restaurants.map((restaurant) => {
+    return sourceRestaurants.map((restaurant) => {
       const coords = getRestaurantPrimaryCoords(restaurant)
       const distanceKm =
         userLocation && coords
           ? haversineDistanceKm(userLocation.lat, userLocation.lng, coords.lat, coords.lng)
           : null
-      const maxBenefit = getMaxBenefit(restaurant.offers) ?? 0
+      const maxBenefit =
+        getMaxBenefit(restaurant.offers)
+        ?? restaurant.activeSetBadge?.priceKzt
+        ?? 0
       return { restaurant, distanceKm, maxBenefit }
     })
-  }, [restaurants, userLocation])
+  }, [sourceRestaurants, userLocation])
 
   const filtered = useMemo(() => {
     return enriched.filter(({ restaurant }) => {
       if (filters.openNow && !restaurant.openStatus.isOpen) return false
 
-      if (filters.offers.size > 0) {
+      // На вкладке фестиваля список уже только с активным сетом.
+      if (!festivalTab && filters.offers.size > 0) {
         const hit = restaurant.offers.some(
           (offer) => offer.is_active && filters.offers.has(offer.offer_type)
         )
@@ -170,7 +196,7 @@ export function VenuesSection({
 
       return true
     })
-  }, [enriched, filters])
+  }, [enriched, filters, festivalTab])
 
   const displayed = useMemo(() => {
     const sortable: (SortableItem & { restaurant: RestaurantWithStatus; distanceKm: number | null })[] =
@@ -190,12 +216,13 @@ export function VenuesSection({
     return sortCatalog(sortable, { mode: sortMode })
   }, [filtered, sortMode])
 
-  const showCount = hasAnyActiveFilter(filters)
+  const showCount = festivalTab || hasAnyActiveFilter(filters)
   const countLabel = `${displayed.length} ${pluralizeRu(displayed.length, [
     'заведение',
     'заведения',
     'заведений',
   ])}`
+  const sectionTitle = festivalTab && festivalLabel ? festivalLabel : title
 
   const mapHref = useMemo(() => {
     const qs = new URLSearchParams(searchParams.toString()).toString()
@@ -209,7 +236,7 @@ export function VenuesSection({
     <section className="mt-2">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold tracking-tight text-neutral-900 sm:text-3xl">
-          {title}
+          {sectionTitle}
         </h2>
         {showCount ? (
           <span className="hidden text-xs text-neutral-500 sm:inline">{countLabel}</span>
@@ -225,9 +252,12 @@ export function VenuesSection({
         offers={filters.offers}
         cuisines={filters.cuisines}
         cuisineOptions={cuisineOptions}
+        festivalActive={festivalTab}
+        festivalLabel={festivalLabel}
         onToggleOpenNow={handleToggleOpenNow}
         onToggleOffer={handleToggleOffer}
         onToggleCuisine={handleToggleCuisine}
+        onToggleFestival={festivalLabel ? handleToggleFestival : undefined}
         sortMode={sortMode}
         distanceDisabled={distanceDisabled}
         onSortModeChange={setSortMode}

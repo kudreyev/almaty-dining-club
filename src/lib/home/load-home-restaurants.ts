@@ -44,7 +44,10 @@ type SupabaseRow = {
 }
 
 export type HomeRestaurantsResult = {
+  /** Каталог клуба (как раньше): только партнёры с 1+1 / подарком. */
   restaurantsWithStatus: RestaurantWithStatus[]
+  /** Все площадки активного фестиваля с активным сетом (вкл. set-only). */
+  festivalRestaurantsWithStatus: RestaurantWithStatus[]
   cuisineOptions: string[]
   activeEvent: FestivalEvent | null
 }
@@ -132,27 +135,41 @@ async function loadHomeRestaurantsUncached(city: City): Promise<HomeRestaurantsR
     ?? null
   const eventsById = new Map(activeEvents.map((event) => [event.id, event]))
 
-  const safeRestaurants: SupabaseRow[] = (restaurants ?? [])
+  const allActive: SupabaseRow[] = (restaurants ?? [])
     .map((r) => ({
       ...r,
       offers: filterCatalogActiveOffers(r.offers ?? [], today),
       restaurant_hours: r.restaurant_hours ?? [],
     }))
-    // Партнёр клуба = есть активный клубный оффер (не только сет).
-    .filter((r) => pickClubOffers(r.offers).length > 0)
-    // Сид TestFest не показываем гостям в основном каталоге.
+    // Сид TestFest не показываем гостям.
     .filter((r) => showFestivals || !isFestivalPreviewVenueSlug(r.slug))
+
+  // Каталог клуба — как раньше: только партнёры с клубным оффером.
+  const clubRestaurants = allActive.filter((r) => pickClubOffers(r.offers).length > 0)
+
+  // Вкладка фестиваля — все с активным сетом текущего события (вкл. set-only).
+  const festivalRestaurants = activeEvent
+    ? allActive.filter((r) =>
+        pickSetOffers(r.offers).some((o) => o.event_id === activeEvent.id),
+      )
+    : []
+
+  const scheduleRestaurantIds = [
+    ...new Set([
+      ...clubRestaurants.map((item) => item.id),
+      ...festivalRestaurants.map((item) => item.id),
+    ]),
+  ]
 
   // schedule keyed by `${eventId}:${restaurantId}`
   const scheduleByEventRestaurant = new Map<string, EventVenueScheduleRow[]>()
-  if (activeEvents.length > 0 && safeRestaurants.length > 0) {
-    const restaurantIds = safeRestaurants.map((item) => item.id)
+  if (activeEvents.length > 0 && scheduleRestaurantIds.length > 0) {
     const eventIds = activeEvents.map((event) => event.id)
     const { data: scheduleRows } = await supabase
       .from('event_venue_schedule')
       .select('event_id, restaurant_id, offer_id, weekday, open_time, close_time')
       .in('event_id', eventIds)
-      .in('restaurant_id', restaurantIds)
+      .in('restaurant_id', scheduleRestaurantIds)
       .returns<
         Array<{
           event_id: string
@@ -178,12 +195,11 @@ async function loadHomeRestaurantsUncached(city: City): Promise<HomeRestaurantsR
   }
 
   const photoByRestaurantId = new Map<string, string>()
-  if (safeRestaurants.length > 0) {
-    const restaurantIds = safeRestaurants.map((item) => item.id)
+  if (scheduleRestaurantIds.length > 0) {
     const { data: photos } = await supabase
       .from('restaurant_photos')
       .select('restaurant_id, thumb_url, sort_order')
-      .in('restaurant_id', restaurantIds)
+      .in('restaurant_id', scheduleRestaurantIds)
       .eq('is_active', true)
       .order('restaurant_id', { ascending: true })
       .order('sort_order', { ascending: true })
@@ -195,46 +211,58 @@ async function loadHomeRestaurantsUncached(city: City): Promise<HomeRestaurantsR
     }
   }
 
-  const restaurantsWithStatus: RestaurantWithStatus[] = safeRestaurants.map((restaurant) => {
-    let activeSetBadge: ActiveSetBadge | null = null
+  function buildSetBadge(restaurant: SupabaseRow): ActiveSetBadge | null {
     const setOffers = pickSetOffers(restaurant.offers).filter(
       (o) => o.event_id && eventsById.has(o.event_id),
     )
-    if (setOffers.length > 0) {
-      // Предпочитаем сет «главного» фестиваля (плашка), иначе любой активный.
-      const preferred =
-        (activeEvent
-          ? setOffers.find((o) => o.event_id === activeEvent.id)
-          : null) ?? setOffers[0]
-      const event = eventsById.get(preferred.event_id!)!
-      const schedule = resolveSetSchedule(
-        scheduleByEventRestaurant.get(`${event.id}:${restaurant.id}`) ?? [],
-        null,
-      )
-      const status = getSetServingStatus(schedule, now, DEFAULT_TZ)
-      const price = preferred.price_kzt ?? event.set_price_kzt
-      activeSetBadge = {
-        eventName: event.name,
-        eventSlug: event.slug,
-        accentColor: event.accent_color,
-        priceKzt: price,
-        statusLabel: status.badgeLabel,
-        isServing: status.isServing,
-      }
+    if (setOffers.length === 0) return null
+    const preferred =
+      (activeEvent
+        ? setOffers.find((o) => o.event_id === activeEvent.id)
+        : null) ?? setOffers[0]
+    const event = eventsById.get(preferred.event_id!)!
+    const schedule = resolveSetSchedule(
+      scheduleByEventRestaurant.get(`${event.id}:${restaurant.id}`) ?? [],
+      null,
+    )
+    const status = getSetServingStatus(schedule, now, DEFAULT_TZ)
+    const price = preferred.price_kzt ?? event.set_price_kzt
+    return {
+      eventName: event.name,
+      eventSlug: event.slug,
+      accentColor: event.accent_color,
+      priceKzt: price,
+      statusLabel: status.badgeLabel,
+      isServing: status.isServing,
     }
+  }
 
+  function toWithStatus(
+    restaurant: SupabaseRow,
+    offersMode: 'club' | 'festival',
+  ): RestaurantWithStatus {
     return {
       ...restaurant,
       cover_photo_url: photoByRestaurantId.get(restaurant.id) ?? null,
       openStatus: computeOpenStatus(restaurant.restaurant_hours ?? [], now, DEFAULT_TZ),
-      activeSetBadge,
-      // В карточке каталога показываем клубные офферы; бейдж сета отдельно.
-      offers: pickClubOffers(restaurant.offers),
+      activeSetBadge: buildSetBadge(restaurant),
+      // Каталог: клубные офферы. Фестиваль: сеты (бейдж уже есть).
+      offers:
+        offersMode === 'club'
+          ? pickClubOffers(restaurant.offers)
+          : pickSetOffers(restaurant.offers).filter(
+              (o) => !activeEvent || o.event_id === activeEvent.id,
+            ),
     }
-  })
+  }
+
+  const restaurantsWithStatus = clubRestaurants.map((r) => toWithStatus(r, 'club'))
+  const festivalRestaurantsWithStatus = festivalRestaurants.map((r) =>
+    toWithStatus(r, 'festival'),
+  )
 
   const cuisineFrequency = new Map<string, number>()
-  for (const r of safeRestaurants) {
+  for (const r of clubRestaurants) {
     for (const c of [r.cuisine, r.cuisine_2, r.cuisine_3]) {
       const trimmed = (c ?? '').trim()
       if (!trimmed) continue
@@ -248,7 +276,12 @@ async function loadHomeRestaurantsUncached(city: City): Promise<HomeRestaurantsR
     })
     .map(([name]) => name)
 
-  return { restaurantsWithStatus, cuisineOptions, activeEvent }
+  return {
+    restaurantsWithStatus,
+    festivalRestaurantsWithStatus,
+    cuisineOptions,
+    activeEvent,
+  }
 }
 
 export function formatActiveEventBanner(event: FestivalEvent): string {

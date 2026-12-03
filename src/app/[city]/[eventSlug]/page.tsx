@@ -71,16 +71,30 @@ export default async function FestivalPage({ params }: PageProps) {
 
   if (!event || !isEventActiveNow(event, now, DEFAULT_TZ)) notFound()
 
-  // В admin-preview тестовые точки могут быть is_active=false — их всё равно показываем админу.
-  let setOffersQuery = supabase
-    .from('offers')
-    .select(`
-      id,
+  type RestaurantInfo = {
+    id: string
+    restaurant_name: string
+    slug: string
+    address: string
+    cuisine: string
+    is_active: boolean
+  }
+
+  type OfferRow = {
+    id: string
+    restaurant_id: string
+    offer_title: string
+    price_kzt: number | null
+    restaurants: RestaurantInfo | RestaurantInfo[] | null
+  }
+
+  // Площадки фестиваля + активные сеты. Берём оба источника, чтобы не терять
+  // ни membership в event_venues, ни сеты без строки venue.
+  let venueLinksQuery = supabase
+    .from('event_venues')
+    .select(
+      `
       restaurant_id,
-      offer_title,
-      price_kzt,
-      estimated_value,
-      items,
       restaurants!inner (
         id,
         restaurant_name,
@@ -89,36 +103,74 @@ export default async function FestivalPage({ params }: PageProps) {
         cuisine,
         is_active
       )
-    `)
+    `,
+    )
+    .eq('event_id', event.id)
+
+  let setOffersQuery = supabase
+    .from('offers')
+    .select(
+      `
+      id,
+      restaurant_id,
+      offer_title,
+      price_kzt,
+      restaurants!inner (
+        id,
+        restaurant_name,
+        slug,
+        address,
+        cuisine,
+        is_active
+      )
+    `,
+    )
     .eq('event_id', event.id)
     .eq('offer_type', 'set')
     .eq('is_active', true)
+    .order('created_at', { ascending: true })
+    .limit(500)
 
   if (!isFestivalAdminOnly()) {
+    venueLinksQuery = venueLinksQuery.eq('restaurants.is_active', true)
     setOffersQuery = setOffersQuery.eq('restaurants.is_active', true)
   }
 
-  const { data: setOffers } = await setOffersQuery
+  const [{ data: venueLinks }, { data: setOffers }] = await Promise.all([
+    venueLinksQuery,
+    setOffersQuery,
+  ])
 
-  type OfferRow = {
-    id: string
-    restaurant_id: string
-    offer_title: string
-    price_kzt: number | null
-    estimated_value: number | null
-    items: unknown
-    restaurants: {
-      id: string
-      restaurant_name: string
-      slug: string
-      address: string
-      cuisine: string
-      is_active: boolean
+  const unwrapRestaurant = (
+    value: RestaurantInfo | RestaurantInfo[] | null | undefined,
+  ): RestaurantInfo | null => {
+    if (!value) return null
+    return Array.isArray(value) ? value[0] ?? null : value
+  }
+
+  const firstSetByRestaurant = new Map<string, OfferRow>()
+  for (const row of (setOffers ?? []) as unknown as OfferRow[]) {
+    if (!firstSetByRestaurant.has(row.restaurant_id)) {
+      firstSetByRestaurant.set(row.restaurant_id, row)
     }
   }
 
-  const rows = (setOffers ?? []) as unknown as OfferRow[]
-  const restaurantIds = [...new Set(rows.map((r) => r.restaurant_id))]
+  const restaurantsById = new Map<string, RestaurantInfo>()
+  for (const link of venueLinks ?? []) {
+    const restaurant = unwrapRestaurant(
+      link.restaurants as RestaurantInfo | RestaurantInfo[] | null,
+    )
+    if (restaurant) restaurantsById.set(restaurant.id, restaurant)
+  }
+  for (const offer of firstSetByRestaurant.values()) {
+    const restaurant = unwrapRestaurant(offer.restaurants)
+    if (restaurant) restaurantsById.set(restaurant.id, restaurant)
+  }
+
+  // Карточка только если есть активный сет (гостю незачем площадка «без сета»).
+  const restaurantIds = [...restaurantsById.keys()].filter((id) =>
+    firstSetByRestaurant.has(id),
+  )
 
   const [{ data: schedule }, clubPartnerIds] = await Promise.all([
     restaurantIds.length
@@ -127,13 +179,15 @@ export default async function FestivalPage({ params }: PageProps) {
           .select('restaurant_id, offer_id, weekday, open_time, close_time')
           .eq('event_id', event.id)
           .in('restaurant_id', restaurantIds)
-      : Promise.resolve({ data: [] as Array<{
-          restaurant_id: string
-          offer_id: string | null
-          weekday: number
-          open_time: string
-          close_time: string
-        }> }),
+      : Promise.resolve({
+          data: [] as Array<{
+            restaurant_id: string
+            offer_id: string | null
+            weekday: number
+            open_time: string
+            close_time: string
+          }>,
+        }),
     restaurant_is_club_partner_client(supabase, restaurantIds),
   ])
 
@@ -149,27 +203,23 @@ export default async function FestivalPage({ params }: PageProps) {
     scheduleByRestaurant.set(row.restaurant_id, list)
   }
 
-  // One card per restaurant (first set).
-  const byRestaurant = new Map<string, OfferRow>()
-  for (const row of rows) {
-    if (!byRestaurant.has(row.restaurant_id)) byRestaurant.set(row.restaurant_id, row)
-  }
-
-  const venues = [...byRestaurant.values()].map((row) => {
+  const venues = restaurantIds.map((restaurantId) => {
+    const restaurant = restaurantsById.get(restaurantId)!
+    const offer = firstSetByRestaurant.get(restaurantId)!
     const scheduleRows = resolveSetSchedule(
-      scheduleByRestaurant.get(row.restaurant_id) ?? [],
+      scheduleByRestaurant.get(restaurantId) ?? [],
       null,
     )
     const status = getSetServingStatus(scheduleRows, now, DEFAULT_TZ)
     return {
-      restaurantId: row.restaurant_id,
-      slug: row.restaurants.slug,
-      name: row.restaurants.restaurant_name,
-      address: row.restaurants.address,
-      cuisine: row.restaurants.cuisine,
-      offerTitle: row.offer_title,
-      priceKzt: row.price_kzt ?? event.set_price_kzt,
-      isClubPartner: clubPartnerIds.has(row.restaurant_id),
+      restaurantId,
+      slug: restaurant.slug,
+      name: restaurant.restaurant_name,
+      address: restaurant.address,
+      cuisine: restaurant.cuisine,
+      offerTitle: offer.offer_title,
+      priceKzt: offer.price_kzt ?? event.set_price_kzt,
+      isClubPartner: clubPartnerIds.has(restaurantId),
       isServing: status.isServing,
       statusLabel: status.badgeLabel,
       nextOpenSortKey: status.nextOpenSortKey,

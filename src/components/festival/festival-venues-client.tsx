@@ -26,27 +26,35 @@ type Props = {
 }
 
 export function FestivalVenuesClient({ venues, accentColor, eventName }: Props) {
-  const [servingNow, setServingNow] = useState(true)
+  // По умолчанию все площадки — иначе вне окна расписания «пропадают».
+  const [servingNow, setServingNow] = useState(false)
 
   const visible = servingNow ? venues.filter((v) => v.isServing) : venues
 
   return (
     <div className="mt-8">
-      <label className="inline-flex items-center gap-2 text-sm text-neutral-700">
-        <input
-          type="checkbox"
-          checked={servingNow}
-          onChange={(e) => setServingNow(e.target.checked)}
-          className="h-4 w-4 rounded border-neutral-300"
-        />
-        Подают сейчас
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="inline-flex items-center gap-2 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={servingNow}
+            onChange={(e) => setServingNow(e.target.checked)}
+            className="h-4 w-4 rounded border-neutral-300"
+          />
+          Только подают сейчас
+        </label>
+        <p className="text-xs text-neutral-500">
+          {servingNow
+            ? `Показано ${visible.length} из ${venues.length}`
+            : `${venues.length} заведений`}
+        </p>
+      </div>
 
       {visible.length === 0 ? (
         <p className="mt-6 text-sm text-neutral-500">
           {servingNow
             ? 'Сейчас ни одно заведение не подаёт сет. Снимите фильтр, чтобы увидеть все.'
-            : 'Пока нет заведений.'}
+            : 'Пока нет заведений с активным сетом.'}
         </p>
       ) : (
         <ul className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

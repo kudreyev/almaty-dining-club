@@ -67,15 +67,26 @@ export function RestaurantCard({ restaurant, distanceKm }: Props) {
                 </span>
               )
             })}
-            {setBadge ? (
-              <span
-                className="max-w-full truncate rounded-md px-2.5 py-[5px] text-xs font-medium text-white backdrop-blur-md"
-                style={{ backgroundColor: `${setBadge.accentColor}eb` }}
-              >
-                {setBadge.eventName} · {formatSetPrice(setBadge.priceKzt)}
-                <span className="opacity-90"> · {setBadge.statusLabel}</span>
-              </span>
-            ) : null}
+            {setBadge
+              ? (setBadge.sets?.length
+                  ? setBadge.sets
+                  : [
+                      {
+                        label: setBadge.eventName,
+                        priceKzt: setBadge.priceKzt,
+                      },
+                    ]
+                ).map((set, i) => (
+                  <span
+                    key={`${r.id}-set-${i}`}
+                    className="max-w-full truncate rounded-md px-2.5 py-[5px] text-xs font-medium text-white backdrop-blur-md"
+                    style={{ backgroundColor: `${setBadge.accentColor}eb` }}
+                  >
+                    {set.label} · {formatSetPrice(set.priceKzt)}
+                    <span className="opacity-90"> · {setBadge.statusLabel}</span>
+                  </span>
+                ))
+              : null}
           </div>
         ) : null}
 

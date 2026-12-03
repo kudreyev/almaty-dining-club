@@ -7,6 +7,7 @@ import {
 } from '@/lib/opening-hours'
 import {
   filterCatalogActiveOffers,
+  formatSetOfferTitle,
   getTodayDateStringInTz,
   pickClubOffers,
   pickSetOffers,
@@ -216,24 +217,34 @@ async function loadHomeRestaurantsUncached(city: City): Promise<HomeRestaurantsR
       (o) => o.event_id && eventsById.has(o.event_id),
     )
     if (setOffers.length === 0) return null
-    const preferred =
-      (activeEvent
-        ? setOffers.find((o) => o.event_id === activeEvent.id)
-        : null) ?? setOffers[0]
-    const event = eventsById.get(preferred.event_id!)!
+    const preferredEventId =
+      (activeEvent && setOffers.some((o) => o.event_id === activeEvent.id)
+        ? activeEvent.id
+        : null) ?? setOffers[0].event_id!
+    const eventSets = setOffers.filter((o) => o.event_id === preferredEventId)
+    const event = eventsById.get(preferredEventId)!
     const schedule = resolveSetSchedule(
       scheduleByEventRestaurant.get(`${event.id}:${restaurant.id}`) ?? [],
       null,
     )
     const status = getSetServingStatus(schedule, now, DEFAULT_TZ)
-    const price = preferred.price_kzt ?? event.set_price_kzt
+    const showNumber = eventSets.length > 1
+    const sets = eventSets.map((offer, index) => ({
+      label: formatSetOfferTitle(event.name, {
+        showNumber,
+        offerTitle: offer.offer_title,
+        index,
+      }),
+      priceKzt: offer.price_kzt ?? event.set_price_kzt,
+    }))
     return {
       eventName: event.name,
       eventSlug: event.slug,
       accentColor: event.accent_color,
-      priceKzt: price,
+      priceKzt: sets[0]?.priceKzt ?? event.set_price_kzt,
       statusLabel: status.badgeLabel,
       isServing: status.isServing,
+      sets,
     }
   }
 

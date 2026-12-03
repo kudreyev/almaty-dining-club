@@ -7,6 +7,7 @@ import {
   filterCatalogActiveOffers,
   getTodayDateStringInTz,
   pickClubOffers,
+  pickSetOffers,
   pickTopOffers,
   formatOfferUsableHoursStatus,
   getOfferUsableHours,
@@ -214,9 +215,8 @@ export default async function RestaurantPage({ params }: PageProps) {
 
   const clubOffers = pickClubOffers(offers)
   const showFestivals = await canViewFestivals()
-  const setOffers = showFestivals
-    ? offers.filter((o) => Boolean(o.event_id))
-    : []
+  // Все активные сеты фестиваля (не только первый).
+  const setOffers = showFestivals ? pickSetOffers(offers) : []
   const eventIds = [...new Set(setOffers.map((o) => o.event_id!).filter(Boolean))]
 
   let events: FestivalEvent[] = []

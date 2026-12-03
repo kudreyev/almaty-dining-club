@@ -26,6 +26,8 @@ export type ActiveSetBadge = {
   priceKzt: number
   statusLabel: string
   isServing: boolean
+  /** Все сеты площадки (№1, №2…), не только первый. */
+  sets: Array<{ label: string; priceKzt: number }>
 }
 
 export type RestaurantLocation = {

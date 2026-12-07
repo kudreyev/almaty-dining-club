@@ -170,7 +170,7 @@ function OfferCard(props: OfferCardProps) {
 
   return (
     <div
-      className="flex overflow-hidden rounded-xl bg-white"
+      className="flex items-stretch overflow-hidden rounded-xl bg-white"
       style={{
         borderWidth: '0.5px',
         borderStyle: 'solid',
@@ -181,14 +181,15 @@ function OfferCard(props: OfferCardProps) {
         <button
           type="button"
           onClick={() => setPhotoOpen(true)}
-          className="relative aspect-square shrink-0 self-stretch overflow-hidden"
+          className="relative w-[42%] max-w-[168px] shrink-0 self-start overflow-hidden"
           aria-label="Открыть фото"
         >
+          <span className="block w-full" style={{ paddingBottom: '100%' }} aria-hidden />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={offer.dish_photo_url!}
             alt={offer.offer_title}
-            className="h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
           />
 
           <span

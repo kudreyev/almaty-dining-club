@@ -181,8 +181,7 @@ function OfferCard(props: OfferCardProps) {
         <button
           type="button"
           onClick={() => setPhotoOpen(true)}
-          className="relative shrink-0 overflow-hidden"
-          style={{ width: 'clamp(100px, 30vw, 120px)' }}
+          className="relative aspect-square shrink-0 self-stretch overflow-hidden"
           aria-label="Открыть фото"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}

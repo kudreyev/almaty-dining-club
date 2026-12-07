@@ -103,7 +103,8 @@ export function isSetServingNow(
   now: Date = new Date(),
   tz: string = DEFAULT_TZ,
 ): boolean {
-  if (schedule.length === 0) return false
+  // No schedule configured → treat as always available
+  if (schedule.length === 0) return true
 
   const todayDow = getTodayDow(now, tz)
   const yesterdayDow = ((todayDow + 5) % 7) + 1

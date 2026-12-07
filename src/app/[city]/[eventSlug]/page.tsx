@@ -85,6 +85,7 @@ export default async function FestivalPage({ params }: PageProps) {
     restaurant_id: string
     offer_title: string
     price_kzt: number | null
+    dish_photo_url: string | null
     restaurants: RestaurantInfo | RestaurantInfo[] | null
   }
 
@@ -115,6 +116,7 @@ export default async function FestivalPage({ params }: PageProps) {
       restaurant_id,
       offer_title,
       price_kzt,
+      dish_photo_url,
       restaurants!inner (
         id,
         restaurant_name,
@@ -148,10 +150,18 @@ export default async function FestivalPage({ params }: PageProps) {
     return Array.isArray(value) ? value[0] ?? null : value
   }
 
+  const allOfferRows = (setOffers ?? []) as unknown as OfferRow[]
+
   const firstSetByRestaurant = new Map<string, OfferRow>()
-  for (const row of (setOffers ?? []) as unknown as OfferRow[]) {
+  const photosByRestaurant = new Map<string, string[]>()
+  for (const row of allOfferRows) {
     if (!firstSetByRestaurant.has(row.restaurant_id)) {
       firstSetByRestaurant.set(row.restaurant_id, row)
+    }
+    if (row.dish_photo_url) {
+      const list = photosByRestaurant.get(row.restaurant_id) ?? []
+      list.push(row.dish_photo_url)
+      photosByRestaurant.set(row.restaurant_id, list)
     }
   }
 
@@ -223,6 +233,7 @@ export default async function FestivalPage({ params }: PageProps) {
       isServing: status.isServing,
       statusLabel: status.badgeLabel,
       nextOpenSortKey: status.nextOpenSortKey,
+      photos: photosByRestaurant.get(restaurantId) ?? [],
     }
   })
 

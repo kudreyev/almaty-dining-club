@@ -23,6 +23,8 @@ import { ensureProfilePhone } from '@/lib/profile-sync'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { parseUtmCookieValue, UTM_COOKIE_NAME } from '@/lib/utm'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { handleSignupReferralForActiveCampaigns } from '@/lib/raffle/service'
 import { safeLog } from '@/lib/safe-logger'
 import { getFallbackByContext, getUserFacingError, logServerError } from '@/lib/safe-errors'
 
@@ -143,6 +145,9 @@ export async function verifyWhatsAppLoginCode(
     })
 
     const utm = parseUtmCookieValue(cookieStore.get(UTM_COOKIE_NAME)?.value)
+    const deviceIdRaw = cookieStore.get('kc_device_id')?.value
+    const deviceId = deviceIdRaw ? decodeURIComponent(deviceIdRaw).slice(0, 128) : null
+
     const { firstVerification } = await ensureProfilePhone(data.user.id, phoneE164, {
       utm_source: utm.utm_source,
       utm_campaign: utm.utm_campaign,
@@ -150,11 +155,33 @@ export async function verifyWhatsAppLoginCode(
     })
     isNewUser = firstVerification
 
+    if (deviceId) {
+      try {
+        const admin = createSupabaseAdminClient()
+        await admin
+          .from('profiles')
+          .update({ device_id: deviceId })
+          .eq('id', data.user.id)
+          .is('device_id', null)
+      } catch {
+        // best-effort
+      }
+    }
+
     if (firstVerification) {
       await logAnalyticsEvent({
         event_name: 'signup_completed',
         user_id: data.user.id,
         meta: Object.fromEntries(Object.entries(utm).filter(([, v]) => v != null)),
+      })
+    }
+
+    if (utm.ref_code) {
+      await handleSignupReferralForActiveCampaigns({
+        userId: data.user.id,
+        refCode: utm.ref_code,
+        isNewUser: firstVerification,
+        deviceId,
       })
     }
   } else {

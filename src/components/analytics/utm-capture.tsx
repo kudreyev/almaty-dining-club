@@ -2,33 +2,59 @@
 
 /**
  * Первый заход с utm_* / ref / promo_code → cookie kc_utm (30 дней).
- * Повторно не перезаписываем, чтобы атрибуция до регистрации не потерялась.
+ * Если ранее в kc_utm не было ref_code, а пользователь пришёл по реферальной ссылке (?ref=),
+ * дописываем ref_code, сохраняя остальные utm-поля.
+ * Также выставляет стабильный kc_device_id (для антифрода рефералов P1).
  */
 
 import { useEffect } from 'react'
 import {
   hasAnyUtm,
+  parseUtmCookieValue,
   parseUtmFromSearchParams,
   serializeUtmCookie,
   UTM_COOKIE_MAX_AGE_SEC,
   UTM_COOKIE_NAME,
 } from '@/lib/utm'
 
+export const DEVICE_ID_COOKIE_NAME = 'kc_device_id'
+
+function getCookieRaw(name: string): string | null {
+  const prefix = `${name}=`
+  const match = document.cookie.split('; ').find((item) => item.startsWith(prefix))
+  return match ? match.slice(prefix.length) : null
+}
+
 export function UtmCapture() {
   useEffect(() => {
     try {
-      const already = document.cookie
-        .split('; ')
-        .some((item) => item.startsWith(`${UTM_COOKIE_NAME}=`))
-      if (already) return
+      const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+
+      // Стабильный идентификатор устройства (1 год)
+      if (!getCookieRaw(DEVICE_ID_COOKIE_NAME)) {
+        const deviceId =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+        document.cookie = `${DEVICE_ID_COOKIE_NAME}=${encodeURIComponent(deviceId)}; Path=/; Max-Age=${365 * 24 * 60 * 60}; SameSite=Lax${secure}`
+      }
 
       const params = new URLSearchParams(window.location.search)
       const fromUrl = parseUtmFromSearchParams(params)
       if (!hasAnyUtm(fromUrl)) return
 
+      const existingRaw = getCookieRaw(UTM_COOKIE_NAME)
+      if (existingRaw) {
+        const existing = parseUtmCookieValue(existingRaw)
+        // Не перезаписываем существующий ref_code, но дописываем если его не было.
+        if (existing.ref_code || !fromUrl.ref_code) return
+        const merged = { ...existing, ref_code: fromUrl.ref_code }
+        const value = encodeURIComponent(serializeUtmCookie(merged))
+        document.cookie = `${UTM_COOKIE_NAME}=${value}; Path=/; Max-Age=${UTM_COOKIE_MAX_AGE_SEC}; SameSite=Lax${secure}`
+        return
+      }
+
       const value = encodeURIComponent(serializeUtmCookie(fromUrl))
-      const secure =
-        window.location.protocol === 'https:' ? '; Secure' : ''
       document.cookie = `${UTM_COOKIE_NAME}=${value}; Path=/; Max-Age=${UTM_COOKIE_MAX_AGE_SEC}; SameSite=Lax${secure}`
     } catch {
       // ignore
@@ -47,11 +73,8 @@ export function readUtmFromCookie(): {
   ref_code?: string
 } {
   if (typeof document === 'undefined') return {}
-  const match = document.cookie
-    .split('; ')
-    .find((c) => c.startsWith(`${UTM_COOKIE_NAME}=`))
-  if (!match) return {}
-  const raw = match.slice(UTM_COOKIE_NAME.length + 1)
+  const raw = getCookieRaw(UTM_COOKIE_NAME)
+  if (!raw) return {}
   try {
     const parsed = JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>
     const out: Record<string, string> = {}

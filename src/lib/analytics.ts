@@ -4,7 +4,24 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
  * Серверные события. code_requested пишет SQL-функция issue_redeem_token
  * (meta: restaurant_id, offer_id, token_id).
  */
-export type AnalyticsEventName = 'signup_completed' | 'code_redeemed'
+export type AnalyticsEventName =
+  | 'signup_completed'
+  | 'code_redeemed'
+  // События розыгрыша КудаФеста (раздел 13 спецификации)
+  | 'campaign_screen_view'
+  | 'campaign_join'
+  | 'visit_confirmed'
+  | 'visit_rejected'
+  | 'spin_granted'
+  | 'spin_used'
+  | 'referral_link_shared'
+  | 'referral_registered'
+  | 'referral_qualified'
+  | 'referral_rejected'
+  | 'review_rewarded'
+  | 'review_reward_revoked'
+  | 'leaderboard_view'
+  | 'results_view'
 
 export async function logAnalyticsEvent(args: {
   event_name: AnalyticsEventName

@@ -15,6 +15,7 @@ import {
 import { notifyOfferRedeemed } from '@/lib/analytics-telegram'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { logServerError } from '@/lib/safe-errors'
+import { handleStaffRedemptionForRaffle } from '@/lib/raffle/service'
 
 async function requireStaffContext() {
   const restaurantId = await getStaffSessionRestaurantId()
@@ -105,6 +106,7 @@ type RedeemTokenAtomicResult = {
   ok?: boolean
   reason?: string
   idempotent?: boolean
+  redemption_id?: string
 }
 
 export async function redeemTokenByCode(formData: FormData) {
@@ -154,7 +156,9 @@ export async function redeemTokenByCode(formData: FormData) {
     redirect('/staff/redeem?error=redemption_failed')
   }
 
-  // Аналитика и Telegram: только реальное использование, не идемпотентный повтор клика.
+  // Аналитика, розыгрыш и Telegram: только реальное использование, не идемпотентный повтор клика.
+  const redirectParams = new URLSearchParams({ success: 'confirmed' })
+
   if (!result.idempotent) {
     try {
       const { data: tokenMeta } = await admin
@@ -173,6 +177,9 @@ export async function redeemTokenByCode(formData: FormData) {
           offers: { offer_title: string } | null
         }>()
 
+      const restaurantName =
+        tokenMeta?.restaurants?.restaurant_name?.trim() || 'заведение'
+
       if (tokenMeta) {
         await logAnalyticsEvent({
           event_name: 'code_redeemed',
@@ -184,10 +191,23 @@ export async function redeemTokenByCode(formData: FormData) {
             staff_user_id: staffUserId,
           },
         })
+
+        // Розыгрыш КудаФеста: надстройка поверх подтверждения QR.
+        const raffleOutcome = await handleStaffRedemptionForRaffle({
+          userId: tokenMeta.user_id,
+          restaurantId: tokenMeta.restaurant_id,
+          restaurantName,
+          staffUserId,
+          redemptionId: result.redemption_id ?? null,
+        })
+        if (raffleOutcome) {
+          redirectParams.set('raffleStatus', raffleOutcome.status)
+          if (raffleOutcome.status === 'counted') {
+            redirectParams.set('raffleSpins', String(raffleOutcome.spinsAwarded))
+          }
+        }
       }
 
-      const restaurantName =
-        tokenMeta?.restaurants?.restaurant_name?.trim() || 'заведение'
       const offerTitle = tokenMeta?.offers?.offer_title?.trim() || null
       void notifyOfferRedeemed({ restaurantName, offerTitle })
     } catch (error) {
@@ -199,5 +219,5 @@ export async function redeemTokenByCode(formData: FormData) {
   revalidatePath('/staff/history')
   revalidatePath('/app/me')
 
-  redirect('/staff/redeem?success=confirmed')
+  redirect(`/staff/redeem?${redirectParams.toString()}`)
 }

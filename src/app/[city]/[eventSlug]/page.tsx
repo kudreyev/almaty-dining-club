@@ -18,6 +18,7 @@ import {
 import { restaurant_is_club_partner_client } from '@/lib/events-catalog'
 import { canViewFestivals, isFestivalAdminOnly } from '@/lib/festival-access'
 import { FestivalVenuesClient } from '@/components/festival/festival-venues-client'
+import { getActivePublicCampaign } from '@/lib/raffle/service'
 
 type PageProps = {
   params: Promise<{ city: string; eventSlug: string }>
@@ -242,6 +243,8 @@ export default async function FestivalPage({ params }: PageProps) {
     return a.nextOpenSortKey - b.nextOpenSortKey
   })
 
+  const raffleCampaign = await getActivePublicCampaign(event.id)
+
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 md:py-12">
       <Link href={`/${city}`} className="text-sm text-neutral-500 hover:text-neutral-800">
@@ -267,6 +270,26 @@ export default async function FestivalPage({ params }: PageProps) {
           до {formatEventEndsLabel(event.ends_at)} · {venues.length} заведений
         </p>
       </header>
+
+      {raffleCampaign ? (
+        <Link
+          href={`/raffle/${raffleCampaign.slug}`}
+          className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#DC4F40] px-5 py-4 text-white transition-opacity hover:opacity-95"
+        >
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
+              Розыгрыш КудаФеста
+            </p>
+            <p className="mt-0.5 text-base font-semibold">{raffleCampaign.title}</p>
+            <p className="mt-0.5 text-xs text-white/85">
+              Показывайте QR при заказе, крутите колесо и выигрывайте призы
+            </p>
+          </div>
+          <span className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#DC4F40]">
+            {raffleCampaign.status === 'drawn' ? 'Итоги →' : 'Крутить колесо →'}
+          </span>
+        </Link>
+      ) : null}
 
       <FestivalVenuesClient
         venues={venues}

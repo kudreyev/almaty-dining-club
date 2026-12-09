@@ -8,6 +8,7 @@ import { StaffRedeemConfirmForm } from '@/components/staff-redeem-confirm-form'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { formatSpinsCount } from '@/lib/raffle/format'
 
 type Restaurant = {
   id: string
@@ -19,6 +20,8 @@ type PageProps = {
     token?: string
     error?: string
     success?: string
+    raffleStatus?: string
+    raffleSpins?: string
   }>
 }
 
@@ -84,7 +87,7 @@ function getErrorMessage(error?: string) {
 }
 
 export default async function StaffRedeemPage({ searchParams }: PageProps) {
-  const { token: tokenParam, error, success } = await searchParams
+  const { token: tokenParam, error, success, raffleStatus, raffleSpins } = await searchParams
   const tokenFromUrl = tokenParam?.trim() ?? ''
   const sessionRestaurantId = await getStaffSessionRestaurantId()
 
@@ -231,8 +234,23 @@ export default async function StaffRedeemPage({ searchParams }: PageProps) {
         </div>
 
         {success === 'confirmed' ? (
-          <div className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-            Подтверждено ✅
+          <div className="mt-4 space-y-2">
+            <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+              Подтверждено ✅
+            </div>
+            {raffleStatus === 'counted' ? (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-sm font-medium text-emerald-900">
+                Розыгрыш: Засчитано: +{formatSpinsCount(Number(raffleSpins) || 1)}
+              </div>
+            ) : raffleStatus === 'cooldown' ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+                Розыгрыш: Уже засчитано сегодня
+              </div>
+            ) : raffleStatus === 'ineligible' ? (
+              <div className="rounded-lg border border-neutral-200 bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-700">
+                Розыгрыш: Гость не участвует в розыгрыше
+              </div>
+            ) : null}
           </div>
         ) : null}
 

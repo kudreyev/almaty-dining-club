@@ -15,6 +15,7 @@ import { NewVenuesBlock } from '@/components/me/new-venues-block'
 import { loadNewestRestaurants } from '@/lib/home/load-newest-restaurants'
 import { getGuestAccess, getUserSavings } from '@/lib/guest-access'
 import { getCurrentCity } from '@/lib/current-city'
+import { getActivePublicCampaign } from '@/lib/raffle/service'
 
 type Redemption = {
   id: string
@@ -48,40 +49,47 @@ export default async function MePage() {
 
   const city = await getCurrentCity()
 
-  const [{ data: profile }, { data: redemptions }, { data: lastTokens }, newestVenues, savings] =
-    await Promise.all([
-      supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .maybeSingle<{ role: 'user' | 'admin' }>(),
-      supabase
-        .from('redemptions')
-        .select(`
+  const [
+    { data: profile },
+    { data: redemptions },
+    { data: lastTokens },
+    newestVenues,
+    savings,
+    activeRaffle,
+  ] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle<{ role: 'user' | 'admin' }>(),
+    supabase
+      .from('redemptions')
+      .select(`
           id, redeemed_at, restaurant_id, offer_id,
           restaurants ( restaurant_name, slug ),
           offers ( offer_title, offer_type )
         `)
-        .eq('user_id', user.id)
-        .order('redeemed_at', { ascending: false })
-        .limit(10)
-        .returns<Redemption[]>(),
-      supabase
-        .from('redeem_tokens')
-        .select(`
+      .eq('user_id', user.id)
+      .order('redeemed_at', { ascending: false })
+      .limit(10)
+      .returns<Redemption[]>(),
+    supabase
+      .from('redeem_tokens')
+      .select(`
           token_code, status, expires_at,
           restaurants ( restaurant_name ),
           offers ( offer_title )
         `)
-        .eq('user_id', user.id)
-        .eq('status', 'active')
-        .gt('expires_at', new Date().toISOString())
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .returns<LastRedeemToken[]>(),
-      loadNewestRestaurants(3, city),
-      getUserSavings(user.id),
-    ])
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .returns<LastRedeemToken[]>(),
+    loadNewestRestaurants(3, city),
+    getUserSavings(user.id),
+    getActivePublicCampaign(),
+  ])
 
   const lastToken = lastTokens?.[0] ?? null
 
@@ -105,6 +113,23 @@ export default async function MePage() {
         restaurantName={lastToken?.restaurants?.restaurant_name ?? null}
         offerTitle={lastToken?.offers?.offer_title ?? null}
       />
+
+      {activeRaffle ? (
+        <Link
+          href={`/raffle/${activeRaffle.slug}`}
+          className="mb-6 flex items-center justify-between gap-3 rounded-2xl bg-[#DC4F40] px-5 py-4 text-white transition-opacity hover:opacity-95"
+        >
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
+              Розыгрыш КудаФеста
+            </p>
+            <p className="mt-0.5 text-base font-semibold">{activeRaffle.title}</p>
+          </div>
+          <span className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#DC4F40]">
+            {activeRaffle.status === 'drawn' ? 'Итоги →' : 'Колесо →'}
+          </span>
+        </Link>
+      ) : null}
 
       <LifetimeSavings
         amountKzt={savings.amountKzt}

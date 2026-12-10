@@ -23,7 +23,7 @@ type PageProps = {
 }
 
 export default async function AdminRaffleDrawPage({ params, searchParams }: PageProps) {
-  const { isFinance } = await requireAdmin()
+  await requireAdmin()
   const { id } = await params
   const { saved, error } = await searchParams
   const campaign = await getCampaignById(id)
@@ -90,15 +90,6 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
             {rankedPreview.length}
           </p>
         </div>
-
-        {isFinance ? (
-          <Link
-            href={`/admin/raffle/${campaign.id}/finance`}
-            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-          >
-            Раздел финансов (ИИН и CSV бухгалтерии) →
-          </Link>
-        ) : null}
       </div>
 
       {saved ? (
@@ -299,17 +290,16 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
                   </div>
 
                   <p className="mt-1.5 text-xs text-gray-600">
-                    Данные получения приза:{' '}
+                    Подтверждение приза:{' '}
                     {w.claim_submitted_at ? (
                       <span className="font-medium text-emerald-700">
-                        заполнены ({String(w.claim_full_name ?? 'ФИО')},{' '}
-                        {formatAlmatyDate(String(w.claim_submitted_at))}) — ИИН доступен только роли
-                        финансов
+                        подтверждено ({formatAlmatyDate(String(w.claim_submitted_at))}
+                        {w.claim_full_name ? `, ${String(w.claim_full_name)}` : ''})
                       </span>
                     ) : w.claim_deadline_at ? (
                       <span>ожидаем до {formatAlmatyDate(String(w.claim_deadline_at))}</span>
                     ) : (
-                      <span>не заполнены</span>
+                      <span>не подтверждено</span>
                     )}
                   </p>
 

@@ -22,7 +22,6 @@ import {
 import {
   annulCampaignVisit,
   closeCampaignAndAutoSpin,
-  evaluateWinnerClaim,
   hasMandatoryConsents,
   isWinnerClaimExpired,
   performCampaignSpin,
@@ -33,7 +32,6 @@ import {
   type VisitConfirmationOutcome,
 } from './engine'
 import { formatSpinsCount, maskParticipantName, normalizePhoneDigits } from './format'
-import { decryptIin } from './iin'
 import {
   pushDeadlineReminder,
   pushDrawResults,
@@ -128,7 +126,7 @@ export function buildReferralLink(campaignSlug: string, referralCode: string): s
 
 /**
  * Собирает актуальный рейтинг кампании:
- * только status = active, не исключённые номера/staff/admin/finance, points > 0.
+ * только status = active, не исключённые номера/staff/admin, points > 0.
  */
 export async function loadCampaignRankedEntries(campaignId: string): Promise<RankedEntry[]> {
   const admin = createSupabaseAdminClient()
@@ -137,7 +135,7 @@ export async function loadCampaignRankedEntries(campaignId: string): Promise<Ran
     admin
       .from('raffle_participants')
       .select(
-        'id, user_id, participant_number, first_action_at, publicity_consent, status, profiles(phone, role, is_finance, user_kind, display_name)',
+        'id, user_id, participant_number, first_action_at, publicity_consent, status, profiles(phone, role, user_kind, display_name)',
       )
       .eq('campaign_id', campaignId)
       .eq('status', 'active')
@@ -189,14 +187,12 @@ export async function loadCampaignRankedEntries(campaignId: string): Promise<Ran
       | {
           phone: string | null
           role: string | null
-          is_finance: boolean | null
           user_kind: string | null
           display_name: string | null
         }
       | Array<{
           phone: string | null
           role: string | null
-          is_finance: boolean | null
           user_kind: string | null
           display_name: string | null
         }>
@@ -207,7 +203,7 @@ export async function loadCampaignRankedEntries(campaignId: string): Promise<Ran
   for (const p of (participants ?? []) as ParticipantJoin[]) {
     const prof = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles
     if (!prof || !prof.phone) continue
-    if (prof.role === 'admin' || prof.role === 'finance' || prof.is_finance) continue
+    if (prof.role === 'admin') continue
     if (prof.user_kind && prof.user_kind !== 'customer') continue
     const digits = normalizePhoneDigits(prof.phone)
     if (digits && excludedSet.has(digits)) continue
@@ -1360,29 +1356,29 @@ export async function replaceDisqualifiedWinner(args: {
 }
 
 /**
- * Экран «Получить приз» (раздел 6):
- * Победитель вводит ФИО и ИИН (телефон из аккаунта).
- * - Если по дате рождения из ИИН младше min_age → автоснятие с причиной underage + замена по 9.6.
- * - Иначе ИИН шифруется (AES-256-GCM) и сохраняется в raffle_winners.
+ * Экран «Получить приз»:
+ * Победитель подтверждает получение приза по номеру телефона из аккаунта (без ИИН).
+ * Опционально может указать имя для связи.
  */
 export async function submitWinnerPrizeClaim(args: {
   campaign: RaffleCampaign
   userId: string
-  fullName: string
-  iin: string
+  fullName?: string | null
   now?: Date
 }): Promise<
   | { ok: true; status: 'verified' }
-  | { ok: false; reason: 'not_winner' | 'already_submitted' | 'deadline_expired' | 'invalid_name' | 'invalid_iin' | 'underage'; message: string }
+  | {
+      ok: false
+      reason: 'not_winner' | 'already_submitted' | 'deadline_expired'
+      message: string
+    }
 > {
   const admin = createSupabaseAdminClient()
   const now = args.now ?? new Date()
 
   const { data: winner } = await admin
     .from('raffle_winners')
-    .select(
-      'id, participant_id, status, claim_deadline_at, claim_submitted_at',
-    )
+    .select('id, participant_id, status, claim_deadline_at, claim_submitted_at')
     .eq('campaign_id', args.campaign.id)
     .eq('user_id', args.userId)
     .neq('status', 'disqualified')
@@ -1397,62 +1393,33 @@ export async function submitWinnerPrizeClaim(args: {
     }>()
 
   if (!winner) {
-    return { ok: false, reason: 'not_winner', message: 'Данные для получения приза запрашиваются только у победителей.' }
-  }
-  if (winner.claim_submitted_at) {
-    return { ok: false, reason: 'already_submitted', message: 'Данные для получения приза уже отправлены.' }
-  }
-  if (isWinnerClaimExpired(winner, now)) {
-    return { ok: false, reason: 'deadline_expired', message: 'Срок заполнения данных для получения приза истёк.' }
-  }
-
-  const evaluation = evaluateWinnerClaim({
-    fullName: args.fullName,
-    iin: args.iin,
-    minAge: args.campaign.config.min_age,
-    now,
-  })
-
-  if (evaluation.outcome === 'invalid') {
-    return { ok: false, reason: evaluation.reason, message: evaluation.details }
-  }
-
-  if (evaluation.outcome === 'underage') {
-    // Автоматически снимаем участника с причиной underage и заменяем победителя по 9.6.
-    await adminDisqualifyOrRestoreParticipant({
-      campaign: args.campaign,
-      participantId: winner.participant_id,
-      disqualify: true,
-      reasonCode: 'underage',
-      comment: `По ИИН возраст на дату проверки — ${evaluation.ageYears} (требуется ${args.campaign.config.min_age}+)`,
-      actorUserId: null,
-    })
-
-    try {
-      await replaceDisqualifiedWinner({
-        campaign: args.campaign,
-        winnerId: winner.id,
-        note: `Автоснятие по причине underage (${evaluation.ageYears} < ${args.campaign.config.min_age})`,
-        actorUserId: null,
-      })
-    } catch (err) {
-      logServerError('raffle:replaceUnderageWinner', err)
-    }
-
     return {
       ok: false,
-      reason: 'underage',
-      message: `Участие в акции доступно с ${args.campaign.config.min_age} лет. По данным ИИН вы не соответствуете возрастному ограничению.`,
+      reason: 'not_winner',
+      message: 'Подтверждение приза доступно только победителям.',
+    }
+  }
+  if (winner.claim_submitted_at) {
+    return {
+      ok: false,
+      reason: 'already_submitted',
+      message: 'Получение приза уже подтверждено.',
+    }
+  }
+  if (isWinnerClaimExpired(winner, now)) {
+    return {
+      ok: false,
+      reason: 'deadline_expired',
+      message: 'Срок подтверждения получения приза истёк.',
     }
   }
 
+  const cleanName = args.fullName?.trim().replace(/\s+/g, ' ').slice(0, 120) || null
   const nowIso = now.toISOString()
   const { error } = await admin
     .from('raffle_winners')
     .update({
-      claim_full_name: evaluation.fullName,
-      claim_iin_encrypted: evaluation.iinEncrypted,
-      claim_birth_date: evaluation.birthDate,
+      claim_full_name: cleanName,
       claim_submitted_at: nowIso,
       status: 'verified',
       updated_at: nowIso,
@@ -1460,14 +1427,14 @@ export async function submitWinnerPrizeClaim(args: {
     .eq('id', winner.id)
 
   if (error) {
-    throw new Error(`Не удалось сохранить данные победителя: ${error.message}`)
+    throw new Error(`Не удалось подтвердить получение приза: ${error.message}`)
   }
 
   return { ok: true, status: 'verified' }
 }
 
 /**
- * Автоматическая замена победителей, которые не заполнили данные за prize_claim_days дней.
+ * Автоматическая замена победителей, которые не подтвердили получение за prize_claim_days дней.
  */
 export async function expireUnclaimedWinnersForCampaign(
   campaign: RaffleCampaign,
@@ -1494,7 +1461,7 @@ export async function expireUnclaimedWinnersForCampaign(
       await replaceDisqualifiedWinner({
         campaign,
         winnerId: w.id,
-        note: `Истёк срок заполнения данных (${campaign.config.prize_claim_days} дн.)`,
+        note: `Истёк срок подтверждения получения (${campaign.config.prize_claim_days} дн.)`,
         actorUserId,
       })
       replaced += 1
@@ -1503,126 +1470,6 @@ export async function expireUnclaimedWinnersForCampaign(
     }
   }
   return { replaced }
-}
-
-/**
- * Просмотр расшифрованного ИИН победителя — строго для роли finance с обязательной записью в аудит.
- */
-export async function viewWinnerIinForFinance(args: {
-  campaignId: string
-  winnerId: string
-  actorUserId: string
-  reason?: string | null
-}): Promise<{ fullName: string | null; iin: string; birthDate: string | null }> {
-  const admin = createSupabaseAdminClient()
-  const { data: winner } = await admin
-    .from('raffle_winners')
-    .select('id, campaign_id, claim_full_name, claim_iin_encrypted, claim_birth_date')
-    .eq('id', args.winnerId)
-    .eq('campaign_id', args.campaignId)
-    .maybeSingle<{
-      id: string
-      campaign_id: string
-      claim_full_name: string | null
-      claim_iin_encrypted: string | null
-      claim_birth_date: string | null
-    }>()
-
-  if (!winner || !winner.claim_iin_encrypted) {
-    throw new Error('ИИН победителя ещё не заполнен.')
-  }
-
-  const iin = decryptIin(winner.claim_iin_encrypted)
-
-  await recordRaffleAudit({
-    campaignId: args.campaignId,
-    actorUserId: args.actorUserId,
-    action: 'iin_viewed',
-    targetType: 'winner',
-    targetId: winner.id,
-    reason: args.reason?.trim() || 'Просмотр ИИН в разделе финансов',
-  })
-
-  return {
-    fullName: winner.claim_full_name,
-    iin,
-    birthDate: winner.claim_birth_date,
-  }
-}
-
-/**
- * Выгрузка CSV для бухгалтерии (только роль finance):
- * ФИО, ИИН, приз, стоимость (value_kzt), дата вручения.
- * Налоги не рассчитываются. Каждый просмотр ИИН фиксируется в журнале аудита.
- */
-export async function buildAccountingCsvForFinance(args: {
-  campaignId: string
-  actorUserId: string
-}): Promise<{ csv: string; count: number }> {
-  const admin = createSupabaseAdminClient()
-  const { data: winners } = await admin
-    .from('raffle_winners')
-    .select(
-      'id, prize_name, prize_value_kzt, status, claim_full_name, claim_iin_encrypted, awarded_at',
-    )
-    .eq('campaign_id', args.campaignId)
-    .in('status', ['verified', 'awarded'])
-    .order('created_at', { ascending: true })
-
-  const rows = (winners ?? []) as Array<{
-    id: string
-    prize_name: string | null
-    prize_value_kzt: number
-    status: string
-    claim_full_name: string | null
-    claim_iin_encrypted: string | null
-    awarded_at: string | null
-  }>
-
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const lines = ['ФИО,ИИН,Приз,Стоимость (KZT),Дата вручения']
-  const viewedWinnerIds: string[] = []
-
-  for (const w of rows) {
-    let iinPlain = ''
-    if (w.claim_iin_encrypted) {
-      iinPlain = decryptIin(w.claim_iin_encrypted)
-      viewedWinnerIds.push(w.id)
-    }
-    const awardedDate = w.awarded_at ? w.awarded_at.slice(0, 10) : ''
-    lines.push(
-      [
-        esc(w.claim_full_name ?? ''),
-        esc(iinPlain),
-        esc(w.prize_name ?? ''),
-        esc(w.prize_value_kzt ?? 0),
-        esc(awardedDate),
-      ].join(','),
-    )
-  }
-
-  await recordRaffleAudit({
-    campaignId: args.campaignId,
-    actorUserId: args.actorUserId,
-    action: 'accounting_csv_exported',
-    targetType: 'campaign',
-    targetId: args.campaignId,
-    reason: `Выгрузка CSV для бухгалтерии (${rows.length} строк, расшифровано ИИН: ${viewedWinnerIds.length})`,
-    meta: { winner_ids: viewedWinnerIds },
-  })
-
-  for (const winnerId of viewedWinnerIds) {
-    await recordRaffleAudit({
-      campaignId: args.campaignId,
-      actorUserId: args.actorUserId,
-      action: 'iin_viewed',
-      targetType: 'winner',
-      targetId: winnerId,
-      reason: 'Просмотр ИИН при выгрузке CSV для бухгалтерии',
-    })
-  }
-
-  return { csv: `\uFEFF${lines.join('\n')}\n`, count: rows.length }
 }
 
 /**

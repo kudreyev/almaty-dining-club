@@ -25,30 +25,18 @@ export async function POST(
 
   let body: {
     display_name?: unknown
-    age_confirmed?: unknown
-    rules_accepted?: unknown
     publicity_consent?: unknown
   } = {}
   try {
-    body = (await req.json()) as typeof body
+    const text = await req.text()
+    if (text.trim()) {
+      body = JSON.parse(text) as typeof body
+    }
   } catch {
     return NextResponse.json({ error: 'Некорректные данные формы.' }, { status: 400 })
   }
 
-  const ageConfirmed = body.age_confirmed === true
-  const rulesAccepted = body.rules_accepted === true
   const publicityConsent = body.publicity_consent === true
-
-  if (!ageConfirmed || !rulesAccepted) {
-    return NextResponse.json(
-      {
-        error: `Чтобы участвовать, подтвердите возраст (${campaign.config.min_age}+) и примите правила акции.`,
-        reason: 'mandatory_consents_required',
-      },
-      { status: 400 },
-    )
-  }
-
   const displayName =
     typeof body.display_name === 'string' && body.display_name.trim()
       ? body.display_name.trim().slice(0, 60)
@@ -63,13 +51,14 @@ export async function POST(
     )
   }
 
+  // Нажатие «Участвовать» фиксирует принятие правил, ПДн и подтверждение возраста (18+) по умолчанию.
   await store.acceptRules({
     campaignId: campaign.id,
     userId: access.user.id,
     acceptedAt: new Date().toISOString(),
     rulesVersion: campaign.config.rules_version,
-    ageConfirmed,
-    rulesAccepted,
+    ageConfirmed: true,
+    rulesAccepted: true,
     publicityConsent,
     displayName,
   })

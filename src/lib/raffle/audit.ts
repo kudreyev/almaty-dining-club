@@ -12,8 +12,6 @@ export const RAFFLE_AUDIT_ACTIONS = [
   'draw_run',
   'winner_replaced',
   'winner_status_updated',
-  'iin_viewed',
-  'accounting_csv_exported',
 ] as const
 
 export type RaffleAuditAction = (typeof RAFFLE_AUDIT_ACTIONS)[number]
@@ -30,8 +28,6 @@ export const RAFFLE_AUDIT_ACTION_LABELS: Record<RaffleAuditAction, string> = {
   draw_run: 'Запуск розыгрыша призов',
   winner_replaced: 'Замена победителя',
   winner_status_updated: 'Изменение статуса победителя',
-  iin_viewed: 'Просмотр ИИН победителя',
-  accounting_csv_exported: 'Выгрузка CSV для бухгалтерии',
 }
 
 export type AuditLogEntryInput = {

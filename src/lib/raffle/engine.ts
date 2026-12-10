@@ -2,7 +2,6 @@ import type { RaffleCampaign } from './config'
 import { computeVenueDay } from './venue-day'
 import { pickWheelSector } from './wheel'
 import { normalizePhoneDigits } from './format'
-import { encryptIin, validateKazakhstanIin } from './iin'
 import type { DisqualifyReasonCode } from './reasons'
 
 /**
@@ -15,7 +14,6 @@ export type UserEligibilityProfile = {
   id: string
   phone: string | null
   role: string | null
-  is_finance?: boolean | null
   user_kind: string | null
   display_name: string | null
   referral_code: string | null
@@ -319,7 +317,7 @@ export async function isUserIneligibleForCampaign(
 ): Promise<boolean> {
   if (!user) return true
   if (!user.phone || !user.phone.trim()) return true
-  if (user.role === 'admin' || user.role === 'finance' || user.is_finance) return true
+  if (user.role === 'admin') return true
   if (user.user_kind && user.user_kind !== 'customer') return true
 
   const phoneDigits = normalizePhoneDigits(user.phone)
@@ -919,80 +917,6 @@ export async function closeCampaignAndAutoSpin(
 
   await store.setCampaignStatus(campaign.id, 'closed')
   return { autoSpinsDone, usersAffected }
-}
-
-export type WinnerClaimInput = {
-  fullName: string
-  iin: string
-  minAge: number
-  now: Date
-  encryptionKey?: string
-}
-
-export type WinnerClaimEvaluation =
-  | {
-      outcome: 'accepted'
-      fullName: string
-      iinEncrypted: string
-      birthDate: string
-      ageYears: number
-    }
-  | {
-      outcome: 'underage'
-      birthDate: string
-      ageYears: number
-    }
-  | {
-      outcome: 'invalid'
-      reason: 'invalid_name' | 'invalid_iin'
-      details: string
-    }
-
-/**
- * Чистая проверка формы «Получить приз» (ФИО + ИИН):
- * - проверяет формат и контрольный разряд ИИН РК;
- * - определяет возраст по дате рождения из ИИН;
- * - если возраст < min_age → возвращает outcome = 'underage' (для автоснятия и замены по 9.6);
- * - иначе шифрует ИИН (AES-256-GCM) для сохранения в БД.
- */
-export function evaluateWinnerClaim(input: WinnerClaimInput): WinnerClaimEvaluation {
-  const fullName = input.fullName.trim().replace(/\s+/g, ' ')
-  if (fullName.length < 4 || !fullName.includes(' ')) {
-    return {
-      outcome: 'invalid',
-      reason: 'invalid_name',
-      details: 'Укажите полностью фамилию и имя (и отчество, если есть).',
-    }
-  }
-
-  const iinRes = validateKazakhstanIin(input.iin, input.now)
-  if (!iinRes.valid) {
-    return {
-      outcome: 'invalid',
-      reason: 'invalid_iin',
-      details:
-        iinRes.reason === 'invalid_format'
-          ? 'ИИН должен состоять из 12 цифр.'
-          : 'Проверьте корректность ИИН (неверный контрольный разряд или дата рождения).',
-    }
-  }
-
-  if (iinRes.ageYears < input.minAge) {
-    return {
-      outcome: 'underage',
-      birthDate: iinRes.birthDate,
-      ageYears: iinRes.ageYears,
-    }
-  }
-
-  const iinEncrypted = encryptIin(iinRes.iin, input.encryptionKey)
-  return {
-    outcome: 'accepted',
-    fullName,
-    iinEncrypted,
-    birthDate: iinRes.birthDate,
-    ageYears: iinRes.ageYears,
-  }
 }
 
 export function isWinnerClaimExpired(

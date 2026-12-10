@@ -165,7 +165,7 @@ export async function pushWinnerPrizeClaim(args: {
     args.userId,
     {
       title: 'Вы победили в акции КудаКлаба!',
-      body: `Откройте экран «Получить приз»${prizePart} и заполните данные в течение ${formatDaysCount(args.claimDays)}.`,
+      body: `Откройте экран «Получить приз»${prizePart} и подтвердите получение в течение ${formatDaysCount(args.claimDays)}.`,
       url: `/raffle/${args.campaignSlug}`,
       tag: `raffle-win:${args.campaignSlug}`,
       campaign: `raffle_win:${args.campaignSlug}`,

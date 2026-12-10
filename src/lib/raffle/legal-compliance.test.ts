@@ -1,26 +1,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { resolveAccessFlags } from '@/lib/admin'
 import { RAFFLE_AUDIT_ACTIONS } from './audit'
 import { DEFAULT_RAFFLE_CONFIG, resolveRaffleConfig, validateRaffleConfig } from './config'
 import { buildCampaignRulesParagraphs, CAMPAIGN_COPY } from './copy'
 import { pickReplacementRandomWinner, pickReplacementTopWinner, type SnapshotEntry } from './draw'
-import { evaluateWinnerClaim, isWinnerClaimExpired } from './engine'
+import { isWinnerClaimExpired } from './engine'
 import { formatPointsCount, maskParticipantName } from './format'
-import { computeIinCheckDigit, decryptIin, encryptIin, validateKazakhstanIin } from './iin'
 import { DISQUALIFY_REASON_CODES, validateDisqualifyInput } from './reasons'
-
-/** Вспомогательный генератор валидного ИИН РК для тестов по дате рождения и 7-й цифре (век/пол). */
-function buildValidTestIin(yymmdd: string, centuryDigit: number, serial4: string): string {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const seq = String((Number.parseInt(serial4, 10) + attempt) % 10000).padStart(4, '0')
-    const base11 = `${yymmdd}${centuryDigit}${seq}`
-    const check = computeIinCheckDigit(base11)
-    if (check !== null) return `${base11}${check}`
-  }
-  throw new Error('Could not build valid IIN')
-}
 
 function collectSourceFiles(dir: string): string[] {
   const out: string[] = []
@@ -97,6 +84,7 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
       CAMPAIGN_COPY.reviewFormNotice,
       CAMPAIGN_COPY.consentAgeTemplate(18),
       CAMPAIGN_COPY.consentRulesText,
+      CAMPAIGN_COPY.joinDisclaimerTemplate(18),
       CAMPAIGN_COPY.consentPublicityText,
       CAMPAIGN_COPY.claimPrizeTitle,
       CAMPAIGN_COPY.claimPrizeIdNotice,
@@ -188,68 +176,7 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
     expect(validateDisqualifyInput({ reasonCode: 'unknown_code', comment: 'x' }).ok).toBe(false)
   })
 
-  it('validates Kazakhstan IIN (12 digits, checksum, birth date, age) and encrypts/decrypts via AES-256-GCM', () => {
-    const refDate = new Date('2026-12-15T12:00:00+05:00')
-    // Взрослый: 1995-05-10 (век 1900 → 7-я цифра 3 или 4)
-    const adultIin = buildValidTestIin('950510', 3, '1234')
-    const resAdult = validateKazakhstanIin(adultIin, refDate)
-    expect(resAdult).toEqual({
-      valid: true,
-      iin: adultIin,
-      birthDate: '1995-05-10',
-      ageYears: 31,
-    })
-
-    // Неверная длина
-    expect(validateKazakhstanIin('12345', refDate)).toEqual({
-      valid: false,
-      reason: 'invalid_format',
-    })
-
-    // Сломанный контрольный разряд
-    const badLast = String((Number.parseInt(adultIin[11], 10) + 1) % 10)
-    const badChecksumIin = `${adultIin.slice(0, 11)}${badLast}`
-    expect(validateKazakhstanIin(badChecksumIin, refDate)).toEqual({
-      valid: false,
-      reason: 'invalid_checksum',
-    })
-
-    // Несуществующая дата (31 февраля)
-    const invalidDateIin = buildValidTestIin('950231', 3, '0001')
-    expect(validateKazakhstanIin(invalidDateIin, refDate)).toEqual({
-      valid: false,
-      reason: 'invalid_birth_date',
-    })
-
-    // Шифрование и расшифровка AES-256-GCM
-    const testKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
-    const cipher1 = encryptIin(adultIin, testKey)
-    const cipher2 = encryptIin(adultIin, testKey)
-    expect(cipher1.startsWith('v1:')).toBe(true)
-    expect(cipher1).not.toContain(adultIin)
-    expect(cipher1).not.toBe(cipher2) // случайный IV каждый раз
-    expect(decryptIin(cipher1, testKey)).toBe(adultIin)
-    expect(decryptIin(cipher2, testKey)).toBe(adultIin)
-  })
-
-  it('auto-flags underage winner by IIN birth date and allows replacement under section 9.6 rules', () => {
-    const now = new Date('2026-12-15T12:00:00+05:00')
-    // 2010-08-20 → 16 лет на декабрь 2026 (< 18)
-    const minorIin = buildValidTestIin('100820', 5, '0421')
-    const evalMinor = evaluateWinnerClaim({
-      fullName: 'Иванов Алексей Сергеевич',
-      iin: minorIin,
-      minAge: 18,
-      now,
-      encryptionKey: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-    })
-    expect(evalMinor).toEqual({
-      outcome: 'underage',
-      birthDate: '2010-08-20',
-      ageYears: 16,
-    })
-
-    // Замена победителя при снятии по underage
+  it('supports deterministic replacement of disqualified top and random winners under section 9.6 rules', () => {
     const snapshot: SnapshotEntry[] = [
       {
         participantId: 'p-1',
@@ -309,7 +236,7 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
       ),
     ).toBe(true)
 
-    // Если данные уже отправлены — не просрочен
+    // Если получение уже подтверждено — не просрочен
     expect(
       isWinnerClaimExpired(
         {
@@ -322,25 +249,7 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
     ).toBe(false)
   })
 
-  it('restricts IIN access strictly to finance role (not regular admin) and includes all required audit actions', () => {
-    expect(resolveAccessFlags({ role: 'admin', is_finance: false })).toEqual({
-      isAdmin: true,
-      isFinance: false,
-    })
-    expect(resolveAccessFlags({ role: 'finance', is_finance: false })).toEqual({
-      isAdmin: false,
-      isFinance: true,
-    })
-    expect(resolveAccessFlags({ role: 'admin', is_finance: true })).toEqual({
-      isAdmin: true,
-      isFinance: true,
-    })
-    expect(resolveAccessFlags({ role: 'user', is_finance: false })).toEqual({
-      isAdmin: false,
-      isFinance: false,
-    })
-
-    // Все 7 категорий действий из раздела 8 присутствуют в журнале аудита
+  it('includes all required admin audit actions', () => {
     const requiredAuditActions = [
       'participant_disqualified',
       'participant_restored',
@@ -352,8 +261,7 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
       'draw_frozen',
       'draw_run',
       'winner_replaced',
-      'iin_viewed',
-      'accounting_csv_exported',
+      'winner_status_updated',
     ] as const
     for (const action of requiredAuditActions) {
       expect(RAFFLE_AUDIT_ACTIONS).toContain(action)

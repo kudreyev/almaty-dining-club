@@ -8,7 +8,7 @@ import {
 
 /**
  * POST /api/campaigns/[slug]/claim
- * Экран «Получить приз»: победитель отправляет ФИО и ИИН (телефон берётся из аккаунта).
+ * Экран «Получить приз»: победитель подтверждает получение приза по номеру телефона аккаунта (без ИИН).
  */
 export async function POST(
   req: Request,
@@ -28,21 +28,22 @@ export async function POST(
     )
   }
 
-  let body: { full_name?: unknown; iin?: unknown } = {}
+  let body: { full_name?: unknown } = {}
   try {
-    body = (await req.json()) as typeof body
+    const text = await req.text()
+    if (text.trim()) {
+      body = JSON.parse(text) as typeof body
+    }
   } catch {
     return NextResponse.json({ error: 'Некорректный JSON.' }, { status: 400 })
   }
 
-  const fullName = typeof body.full_name === 'string' ? body.full_name : ''
-  const iin = typeof body.iin === 'string' ? body.iin : ''
+  const fullName = typeof body.full_name === 'string' ? body.full_name : null
 
   const outcome = await submitWinnerPrizeClaim({
     campaign,
     userId: access.user.id,
     fullName,
-    iin,
   })
 
   if (!outcome.ok) {
@@ -50,9 +51,6 @@ export async function POST(
       not_winner: 403,
       already_submitted: 409,
       deadline_expired: 409,
-      invalid_name: 400,
-      invalid_iin: 400,
-      underage: 403,
     }
     return NextResponse.json(
       { error: outcome.message, reason: outcome.reason },

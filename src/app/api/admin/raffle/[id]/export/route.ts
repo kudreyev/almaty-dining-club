@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server'
-import { assertAdminApi, assertFinanceApi } from '@/lib/admin'
+import { assertAdminApi } from '@/lib/admin'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import {
-  buildAccountingCsvForFinance,
   getCampaignById,
   loadCampaignRankedEntries,
 } from '@/lib/raffle/service'
@@ -31,28 +30,6 @@ export async function GET(
   const { id } = await context.params
   const url = new URL(req.url)
   const kind = url.searchParams.get('kind') ?? 'participants'
-
-  // Бухгалтерский CSV с расшифрованным ИИН — строго только роль finance!
-  if (kind === 'accounting') {
-    const fin = await assertFinanceApi()
-    if (!fin.ok) return fin.response
-
-    const campaign = await getCampaignById(id)
-    if (!campaign) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-
-    const { csv } = await buildAccountingCsvForFinance({
-      campaignId: campaign.id,
-      actorUserId: fin.user.id,
-    })
-
-    return new NextResponse(csv, {
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-accounting.csv"`,
-        'Cache-Control': 'no-store',
-      },
-    })
-  }
 
   const auth = await assertAdminApi()
   if (!auth.ok) return auth.response

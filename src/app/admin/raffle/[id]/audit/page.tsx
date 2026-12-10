@@ -40,7 +40,7 @@ export default async function AdminRaffleAuditPage({ params }: PageProps) {
         <p className="mt-1 text-xs text-gray-500">
           Записи журнала неизменяемы (append-only). Фиксируются: снятие/восстановление участников,
           аннулирование визитов, решения модерации, изменения конфига и версии правил, заморозка и
-          запуск розыгрыша призов, замены победителей и каждый просмотр ИИН.
+          запуск розыгрыша призов, замены победителей.
         </p>
       </div>
 
@@ -79,7 +79,7 @@ export default async function AdminRaffleAuditPage({ params }: PageProps) {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge color={action === 'iin_viewed' ? 'accent' : 'dark'}>{label}</Badge>
+                    <Badge color="dark">{label}</Badge>
                   </td>
                   <td className="px-4 py-3 font-mono text-[11px] text-gray-500">
                     {row.target_type ? `${String(row.target_type)}:` : ''}

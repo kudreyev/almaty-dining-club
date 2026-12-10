@@ -57,7 +57,7 @@ export class SupabaseRaffleStore implements RaffleStore {
   async getUserProfile(userId: string): Promise<UserEligibilityProfile | null> {
     const { data } = await this.db
       .from('profiles')
-      .select('id, phone, role, is_finance, user_kind, display_name, referral_code, device_id')
+      .select('id, phone, role, user_kind, display_name, referral_code, device_id')
       .eq('id', userId)
       .maybeSingle<UserEligibilityProfile>()
     return data ?? null
@@ -66,7 +66,7 @@ export class SupabaseRaffleStore implements RaffleStore {
   async findUserByReferralCode(code: string): Promise<UserEligibilityProfile | null> {
     const { data } = await this.db
       .from('profiles')
-      .select('id, phone, role, is_finance, user_kind, display_name, referral_code, device_id')
+      .select('id, phone, role, user_kind, display_name, referral_code, device_id')
       .ilike('referral_code', code)
       .maybeSingle<UserEligibilityProfile>()
     return data ?? null

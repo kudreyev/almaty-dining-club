@@ -29,7 +29,7 @@ type PageProps = {
 }
 
 export default async function AdminRaffleCampaignPage({ params, searchParams }: PageProps) {
-  const { isFinance } = await requireAdmin()
+  await requireAdmin()
   const { id } = await params
   const { saved, error } = await searchParams
   const campaign = await getCampaignById(id)
@@ -127,14 +127,6 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
           >
             Журнал действий
           </Link>
-          {isFinance ? (
-            <Link
-              href={`/admin/raffle/${campaign.id}/finance`}
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-            >
-              Финансы / ИИН
-            </Link>
-          ) : null}
           <Link
             href={`/admin/raffle/${campaign.id}/draw`}
             className="rounded-xl bg-[#DC4F40] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
@@ -159,8 +151,7 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
           <div>
             <h2 className="text-sm font-semibold text-gray-900">Выгрузки CSV</h2>
             <p className="text-xs text-gray-500">
-              Участники (с согласиями и баллами), актуальный рейтинг и журнал визитов. Выгрузка для
-              бухгалтерии с ИИН доступна только роли финансов.
+              Участники (с согласиями и баллами), актуальный рейтинг и журнал визитов.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -182,14 +173,6 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             >
               ↓ Визиты CSV
             </a>
-            {isFinance ? (
-              <a
-                href={`/api/admin/raffle/${campaign.id}/export?kind=accounting`}
-                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
-              >
-                ↓ Бухгалтерия CSV
-              </a>
-            ) : null}
           </div>
         </div>
       </Card>
@@ -408,8 +391,8 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             Исключённые номера ({excludedPhones?.length ?? 0})
           </h2>
           <p className="text-xs text-gray-500">
-            Сотрудники (user_kind=staff), админы и роль финансов исключаются автоматически. Сюда
-            добавляйте телефоны персонала заведений и организаторов.
+            Сотрудники (user_kind=staff) и админы исключаются автоматически. Сюда добавляйте
+            телефоны персонала заведений и организаторов.
           </p>
         </div>
 

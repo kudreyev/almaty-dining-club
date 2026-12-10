@@ -116,11 +116,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   const [leaderboard, setLeaderboard] = useState<LeaderboardPayload>(initialLeaderboard)
   const [tab, setTab] = useState<TabKey>('wheel')
 
-  // Экран «Участвовать» (3 чекбокса — все по умолчанию false!)
-  const [ageConfirmed, setAgeConfirmed] = useState(false)
-  const [rulesAccepted, setRulesAccepted] = useState(false)
-  const [publicityConsent, setPublicityConsent] = useState(false)
-  const [displayNameInput, setDisplayNameInput] = useState(initialMe.display_name ?? '')
+  // Экран «Участвовать» (без галочек — подтверждение по кнопке)
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState<string | null>(null)
 
@@ -139,9 +135,10 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   // Приглашение друга
   const [copied, setCopied] = useState(false)
 
-  // Экран «Получить приз» (ФИО + ИИН)
-  const [claimFullName, setClaimFullName] = useState(initialMe.winner_claim?.claim_full_name ?? '')
-  const [claimIin, setClaimIin] = useState('')
+  // Экран «Получить приз» (только привязка к номеру телефона, без ИИН)
+  const [claimFullName, setClaimFullName] = useState(
+    initialMe.winner_claim?.claim_full_name ?? initialMe.display_name ?? '',
+  )
   const [claimBusy, setClaimBusy] = useState(false)
   const [claimError, setClaimError] = useState<string | null>(null)
   const [claimSuccess, setClaimSuccess] = useState<string | null>(null)
@@ -233,26 +230,17 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   }, [slug])
 
   async function handleJoin() {
-    if (!ageConfirmed || !rulesAccepted) {
-      setJoinError(`Отметьте оба обязательных согласия (возраст ${me.config.min_age}+ и правила акции).`)
-      return
-    }
     setJoining(true)
     setJoinError(null)
     try {
       const res = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          age_confirmed: ageConfirmed,
-          rules_accepted: rulesAccepted,
-          publicity_consent: publicityConsent,
-          display_name: displayNameInput.trim() || undefined,
-        }),
+        body: JSON.stringify({}),
       })
       const data = (await res.json()) as { ok?: boolean; summary?: GuestCampaignSummary; error?: string }
       if (!res.ok) {
-        setJoinError(data.error ?? 'Не удалось сохранить согласие.')
+        setJoinError(data.error ?? 'Не удалось присоединиться к акции.')
         return
       }
       if (data.summary) setMe(data.summary)
@@ -365,8 +353,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          full_name: claimFullName,
-          iin: claimIin,
+          full_name: claimFullName.trim() || undefined,
         }),
       })
       const data = (await res.json()) as {
@@ -375,15 +362,14 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
         error?: string
       }
       if (!res.ok) {
-        setClaimError(data.error ?? 'Не удалось отправить данные.')
+        setClaimError(data.error ?? 'Не удалось подтвердить получение приза.')
         void refreshData()
         return
       }
-      setClaimSuccess('Данные приняты! Мы свяжемся с вами по телефону для вручения приза.')
-      setClaimIin('')
+      setClaimSuccess('Получение приза подтверждено! Мы свяжемся с вами по номеру телефона.')
       if (data.summary) setMe(data.summary)
     } catch {
-      setClaimError('Ошибка сети при отправке данных.')
+      setClaimError('Ошибка сети. Попробуйте ещё раз.')
     } finally {
       setClaimBusy(false)
     }
@@ -498,7 +484,6 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
 
   const fullRulesHref = me.config.full_rules_url || me.rules_url || ''
   const deadlinePassed = new Date() >= new Date(me.spin_deadline_at) || me.status !== 'active'
-  const canSubmitJoin = ageConfirmed && rulesAccepted && !joining
 
   return (
     <div className="space-y-6">
@@ -597,52 +582,35 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
 
           {me.winner_claim.claim_submitted_at ? (
             <div className="mt-3 space-y-1 text-sm text-emerald-800">
-              <p className="font-semibold">Данные для получения приза приняты.</p>
+              <p className="font-semibold">Получение приза подтверждено!</p>
               <p className="text-xs text-neutral-600">
-                ФИО: {me.winner_claim.claim_full_name} · Телефон из аккаунта: {me.phone ?? '—'}
+                {me.winner_claim.claim_full_name ? `Имя: ${me.winner_claim.claim_full_name} · ` : ''}
+                Телефон из аккаунта: {me.phone ?? '—'}
               </p>
               <p className="text-xs text-neutral-500">{CAMPAIGN_COPY.claimPrizeIdNotice}</p>
             </div>
           ) : (
             <form onSubmit={handleSubmitClaim} className="mt-3 space-y-3">
               <p className="text-sm text-neutral-700">
-                Поздравляем! Чтобы получить приз, укажите ФИО и ИИН
+                Поздравляем! Подтвердите получение приза
                 {me.winner_claim.claim_deadline_at
                   ? ` до ${formatAlmatyDate(me.winner_claim.claim_deadline_at)}`
                   : ` в течение ${formatDaysCount(me.config.prize_claim_days)}`}
-                . Телефон берётся автоматически из вашего аккаунта ({me.phone ?? '—'}).
+                . Мы свяжемся с вами по номеру телефона из аккаунта (<strong>{me.phone ?? '—'}</strong>).
               </p>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-neutral-700">
-                    ФИО (как в удостоверении)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={claimFullName}
-                    onChange={(e) => setClaimFullName(e.target.value)}
-                    placeholder="Иванов Иван Иванович"
-                    className="mt-1 w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-neutral-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-neutral-700">
-                    ИИН (12 цифр)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="\d{12}"
-                    maxLength={12}
-                    required
-                    value={claimIin}
-                    onChange={(e) => setClaimIin(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                    placeholder="000000000000"
-                    className="mt-1 w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none focus:border-neutral-900"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-700">
+                  Как к вам обращаться (необязательно)
+                </label>
+                <input
+                  type="text"
+                  value={claimFullName}
+                  onChange={(e) => setClaimFullName(e.target.value)}
+                  placeholder="Например, Айгерим"
+                  maxLength={120}
+                  className="mt-1 w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-neutral-900"
+                />
               </div>
 
               <p className="text-xs text-neutral-500">{CAMPAIGN_COPY.claimPrizeIdNotice}</p>
@@ -653,7 +621,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
               ) : null}
 
               <Button type="submit" disabled={claimBusy} className="w-full sm:w-auto">
-                {claimBusy ? 'Отправляем…' : 'Отправить данные для получения приза'}
+                {claimBusy ? 'Подтверждаем…' : 'Подтвердить получение приза'}
               </Button>
             </form>
           )}
@@ -728,20 +696,20 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
         </Card>
       ) : null}
 
-      {/* Экран «Участвовать» (3 чекбокса согласий — по умолчанию не отмечены) */}
+      {/* Экран «Участвовать» (без галочек — подтверждение по кнопке) */}
       {!me.rules_accepted && !me.disqualified ? (
         <Card padding="lg" className="space-y-4">
           <h2 className="text-lg font-semibold text-neutral-900">{rulesBlocks.title}</h2>
 
           {me.spins_available > 0 ? (
             <div className="rounded-xl bg-[#FFF3F1] px-4 py-3 text-sm text-[#991B1B]">
-              У вас уже накоплено <strong>{formatSpinsCount(me.spins_available)}</strong>. Отметьте
-              два обязательных согласия ниже, чтобы открыть колесо и крутить!
+              У вас уже накоплено <strong>{formatSpinsCount(me.spins_available)}</strong>. Нажмите
+              кнопку ниже, чтобы открыть колесо и крутить!
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
-              Прокруты за визиты, друзей и отзывы начисляются автоматически, а чтобы крутить колесо,
-              нужно принять условия участия.
+              Прокруты за визиты, друзей и отзывы начисляются автоматически — нажмите «Участвовать»,
+              чтобы открыть колесо.
             </p>
           )}
 
@@ -771,78 +739,27 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
             </div>
           </div>
 
-          {/* 3 чекбокса согласий (по умолчанию не отмечены) */}
-          <div className="space-y-3 pt-1">
-            <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-800">
-              <input
-                type="checkbox"
-                checked={ageConfirmed}
-                onChange={(e) => setAgeConfirmed(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-[#DC4F40]"
-              />
-              <span>
-                {CAMPAIGN_COPY.consentAgeTemplate(me.config.min_age)}{' '}
-                <span className="text-red-600">*</span>
-              </span>
-            </label>
-
-            <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-800">
-              <input
-                type="checkbox"
-                checked={rulesAccepted}
-                onChange={(e) => setRulesAccepted(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-[#DC4F40]"
-              />
-              <span>
-                {CAMPAIGN_COPY.consentRulesText}{' '}
-                {fullRulesHref ? (
-                  <a
-                    href={fullRulesHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-[#DC4F40] underline"
-                  >
-                    (полные правила)
-                  </a>
-                ) : null}{' '}
-                <span className="text-red-600">*</span>
-              </span>
-            </label>
-
-            <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-700">
-              <input
-                type="checkbox"
-                checked={publicityConsent}
-                onChange={(e) => setPublicityConsent(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-[#DC4F40]"
-              />
-              <span>
-                {CAMPAIGN_COPY.consentPublicityText} (необязательно; без согласия будет отображаться
-                «Участник {me.participant_number ?? 'XXXX'}»)
-              </span>
-            </label>
-          </div>
-
-          {publicityConsent ? (
-            <div>
-              <label className="block text-xs font-medium text-neutral-600">
-                Имя для рейтинга и итогов (покажем имя и первую букву фамилии)
-              </label>
-              <input
-                type="text"
-                value={displayNameInput}
-                onChange={(e) => setDisplayNameInput(e.target.value)}
-                placeholder="Например, Айгерим Касымова"
-                maxLength={60}
-                className="mt-1.5 w-full rounded-xl border border-neutral-200 px-3.5 py-2.5 text-sm outline-none focus:border-neutral-900"
-              />
-            </div>
-          ) : null}
+          <p className="text-xs leading-relaxed text-neutral-500">
+            {CAMPAIGN_COPY.joinDisclaimerTemplate(me.config.min_age)}
+            {fullRulesHref ? (
+              <>
+                {' '}
+                <a
+                  href={fullRulesHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[#DC4F40] underline"
+                >
+                  Полные правила
+                </a>
+              </>
+            ) : null}
+          </p>
 
           {joinError ? <p className="text-sm text-red-600">{joinError}</p> : null}
 
-          <Button onClick={handleJoin} disabled={!canSubmitJoin} className="w-full" size="lg">
-            {joining ? 'Сохраняем…' : 'Участвовать и открыть колесо'}
+          <Button onClick={handleJoin} disabled={joining} className="w-full" size="lg">
+            {joining ? 'Открываем…' : 'Участвовать и открыть колесо'}
           </Button>
         </Card>
       ) : null}

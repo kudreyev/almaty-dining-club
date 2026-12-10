@@ -21,7 +21,7 @@ const STATUS_LABELS: Record<string, { label: string; color: 'dark' | 'green' | '
 }
 
 export default async function AdminRaffleListPage({ searchParams }: PageProps) {
-  const { isFinance } = await requireAdmin()
+  await requireAdmin()
   const { error } = await searchParams
   const admin = createSupabaseAdminClient()
 
@@ -117,14 +117,6 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
                       >
                         Журнал
                       </Link>
-                      {isFinance ? (
-                        <Link
-                          href={`/admin/raffle/${c.id}/finance`}
-                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
-                        >
-                          Финансы
-                        </Link>
-                      ) : null}
                       <Link
                         href={`/admin/raffle/${c.id}/draw`}
                         className="rounded-lg bg-[#DC4F40] px-3 py-1.5 text-xs font-medium text-white hover:opacity-95"

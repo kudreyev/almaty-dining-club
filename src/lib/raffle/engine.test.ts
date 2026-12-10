@@ -90,7 +90,6 @@ export class MemoryRaffleStore implements RaffleStore {
       phone:
         user.phone !== undefined ? user.phone : `+7701${String(this.seq + 1000000).slice(0, 7)}`,
       role: user.role ?? 'user',
-      is_finance: user.is_finance ?? false,
       user_kind: user.user_kind ?? 'customer',
       display_name: user.display_name ?? null,
       referral_code: user.referral_code ?? `ref-${user.id}`,
@@ -128,8 +127,6 @@ export class MemoryRaffleStore implements RaffleStore {
         !u ||
         !u.phone ||
         u.role === 'admin' ||
-        u.role === 'finance' ||
-        u.is_finance ||
         (u.user_kind && u.user_kind !== 'customer')
       ) {
         continue
@@ -696,12 +693,12 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
       expect(after).toBeNull()
     })
 
-    it('rejects excluded phone, staff account, finance role, and disqualified participant as ineligible', async () => {
+    it('rejects excluded phone, staff account, admin role, and disqualified participant as ineligible', async () => {
       const store = new MemoryRaffleStore()
       const camp = store.addCampaign()
       const excludedUser = store.addUser({ id: 'u-excl', phone: '+77019998877' })
       const staffUser = store.addUser({ id: 'u-staff', user_kind: 'staff' })
-      const financeUser = store.addUser({ id: 'u-fin', role: 'finance' })
+      const adminUser = store.addUser({ id: 'u-admin', role: 'admin' })
       const disqUser = store.addUser({ id: 'u-disq' })
 
       store.excludePhone(camp.id, '8 (701) 999-88-77')
@@ -709,7 +706,7 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
       p.status = 'disqualified'
 
       const ts = new Date('2026-12-10T12:00:00+05:00')
-      for (const uid of [excludedUser.id, staffUser.id, financeUser.id, disqUser.id]) {
+      for (const uid of [excludedUser.id, staffUser.id, adminUser.id, disqUser.id]) {
         const res = await processQrVisitConfirmation(store, {
           userId: uid,
           restaurantId: 'venue-1',

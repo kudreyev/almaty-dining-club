@@ -17,16 +17,18 @@ function sanitizePhone(phone: string | undefined): string | undefined {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; phone?: string }>
+  searchParams: Promise<{ next?: string; phone?: string; ref?: string; ref_code?: string }>
 }) {
-  const { next, phone } = await searchParams
+  const { next, phone, ref, ref_code } = await searchParams
   const city = await getCurrentCity()
+  const refCode = (ref_code ?? ref ?? '').trim().slice(0, 128) || undefined
 
   return (
     <LoginForm
       safeNext={tryOptionalNext(next)}
       defaultNext={`/${city}`}
       presetPhone={sanitizePhone(phone)}
+      refCode={refCode}
     />
   )
 }

@@ -16,6 +16,15 @@ import {
 } from '@/lib/cities'
 import { resolveFreeCity } from '@/lib/free-city'
 import { supabaseAuthCookieOptions } from '@/lib/supabase/auth-cookie-options'
+import {
+  REF_COOKIE_NAME,
+  UTM_COOKIE_MAX_AGE_SEC,
+  UTM_COOKIE_NAME,
+  hasAnyUtm,
+  parseUtmCookieValue,
+  parseUtmFromSearchParams,
+  serializeUtmCookie,
+} from '@/lib/utm'
 
 type PendingCookie = { name: string; value: string; options: CookieOptions }
 
@@ -76,12 +85,53 @@ export async function middleware(request: NextRequest) {
       ? legacyCity
       : null
 
+  const urlUtm = parseUtmFromSearchParams(request.nextUrl.searchParams)
+  const urlRefCode = urlUtm.ref_code
+  const existingRefCookie = request.cookies.get(REF_COOKIE_NAME)?.value ?? null
+  const existingUtmRaw = request.cookies.get(UTM_COOKIE_NAME)?.value ?? null
+  const existingDeviceId = request.cookies.get('kc_device_id')?.value ?? null
+  const isHttps =
+    request.nextUrl.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https'
+
   const withCookies = (response: NextResponse) => {
     for (const { name, value, options } of authCookies) {
       response.cookies.set(name, value, options)
     }
     if (manualCity && savedCity !== manualCity) {
       response.cookies.set(CITY_COOKIE, manualCity, CITY_COOKIE_OPTIONS)
+    }
+    // Серверный захват реферального кода и UTM (не зависит от клиентского JS/WebView).
+    if (urlRefCode) {
+      response.cookies.set(REF_COOKIE_NAME, urlRefCode, {
+        path: '/',
+        maxAge: UTM_COOKIE_MAX_AGE_SEC,
+        sameSite: 'lax',
+        secure: isHttps,
+      })
+    }
+    if (hasAnyUtm(urlUtm)) {
+      const existing = parseUtmCookieValue(existingUtmRaw)
+      const merged = {
+        utm_source: existing.utm_source ?? urlUtm.utm_source,
+        utm_medium: existing.utm_medium ?? urlUtm.utm_medium,
+        utm_campaign: existing.utm_campaign ?? urlUtm.utm_campaign,
+        promo_code: existing.promo_code ?? urlUtm.promo_code,
+        ref_code: urlRefCode ?? existing.ref_code ?? existingRefCookie,
+      }
+      response.cookies.set(UTM_COOKIE_NAME, serializeUtmCookie(merged), {
+        path: '/',
+        maxAge: UTM_COOKIE_MAX_AGE_SEC,
+        sameSite: 'lax',
+        secure: isHttps,
+      })
+    }
+    if (!existingDeviceId && typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      response.cookies.set('kc_device_id', crypto.randomUUID(), {
+        path: '/',
+        maxAge: 365 * 24 * 60 * 60,
+        sameSite: 'lax',
+        secure: isHttps,
+      })
     }
     return response
   }

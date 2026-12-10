@@ -24,6 +24,8 @@ import {
   type FestivalEvent,
 } from '@/lib/events'
 import { canViewFestivals } from '@/lib/festival-access'
+import { getActiveCampaignForVenue } from '@/lib/raffle/service'
+import { formatSpinsCount } from '@/lib/raffle/format'
 
 type PageProps = {
   params: Promise<{
@@ -174,6 +176,7 @@ export default async function RedeemPage({ params, searchParams }: PageProps) {
     .returns<RedeemToken[]>()
 
   const activeToken = activeTokens?.[0] ?? null
+  const activeRaffle = await getActiveCampaignForVenue(restaurant.id, now)
 
   let otherActiveToken: OtherActiveToken | null = null
   if (error === 'active_token' && !activeToken) {
@@ -285,6 +288,17 @@ export default async function RedeemPage({ params, searchParams }: PageProps) {
                   ? Math.round(offer.estimated_value)
                   : null,
             }}
+            raffleCampaign={
+              activeRaffle
+                ? {
+                    slug: activeRaffle.slug,
+                    title: activeRaffle.title,
+                    prizesSummary: activeRaffle.prizes_summary,
+                    spinsFirstVisit: activeRaffle.config.spins_first_visit,
+                    spinsRepeatVisit: activeRaffle.config.spins_repeat_visit,
+                  }
+                : null
+            }
           />
         ) : (
           <div className="mt-6 rounded-xl bg-gray-50 p-4">
@@ -311,6 +325,27 @@ export default async function RedeemPage({ params, searchParams }: PageProps) {
             )}
           </div>
         )}
+
+        {activeRaffle && !activeToken ? (
+          <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-[#DC4F40]/20 bg-[#FFF5F3] px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#DC4F40]">
+                Акция КудаКлаба на КудаФесте
+              </p>
+              <p className="mt-0.5 text-xs text-neutral-700">
+                За подтверждённый визит сюда начисляем до{' '}
+                <strong>{formatSpinsCount(activeRaffle.config.spins_first_visit)}</strong> колеса
+                призов.
+              </p>
+            </div>
+            <Link
+              href={`/raffle/${activeRaffle.slug}`}
+              className="shrink-0 rounded-xl bg-[#DC4F40] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-95"
+            >
+              К акции →
+            </Link>
+          </div>
+        ) : null}
 
         <div className="mt-6">
           <Button href={`/r/${restaurant.slug}`} variant="secondary" size="sm">

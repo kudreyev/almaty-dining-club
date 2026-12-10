@@ -13,10 +13,12 @@ export function LoginForm({
   safeNext,
   defaultNext,
   presetPhone,
+  refCode,
 }: {
   safeNext?: string
   defaultNext: string
   presetPhone?: string
+  refCode?: string
 }) {
   const router = useRouter()
   const [subscriber, setSubscriber] = useState(() => presetPhone ?? '')
@@ -81,6 +83,7 @@ export function LoginForm({
 
     const formData = new FormData()
     formData.set('code', code)
+    if (refCode) formData.set('ref_code', refCode)
     const result = await verifyWhatsAppLoginCode(formData)
 
     if (!result.ok) {

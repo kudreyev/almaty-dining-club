@@ -20,6 +20,7 @@ export const dynamic = 'force-dynamic'
 
 type PageProps = {
   params: Promise<{ slug: string }>
+  searchParams: Promise<{ ref?: string; ref_code?: string }>
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -35,11 +36,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-export default async function RafflePage({ params }: PageProps) {
-  const { slug } = await params
+export default async function RafflePage({ params, searchParams }: PageProps) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams])
   const campaign = await getCampaignBySlug(slug)
   if (!campaign || campaign.status === 'draft') notFound()
 
+  const refFromUrl = (sp.ref_code ?? sp.ref ?? '').trim().slice(0, 128) || null
   const [access, city] = await Promise.all([getGuestAccess(), getCurrentCity()])
 
   let venuesHref = `/${city}`
@@ -58,7 +60,9 @@ export default async function RafflePage({ params }: PageProps) {
   // Гость без подтверждённого телефона — показываем промо, призы, правила и текущий рейтинг
   if (access.kind !== 'member') {
     const leaderboard = await getLeaderboardPayload({ campaign })
-    const loginHref = `/login?next=${encodeURIComponent(`/raffle/${campaign.slug}`)}`
+    const loginParams = new URLSearchParams({ next: `/raffle/${campaign.slug}` })
+    if (refFromUrl) loginParams.set('ref', refFromUrl)
+    const loginHref = `/login?${loginParams.toString()}`
     const rules = buildCampaignRulesParagraphs({
       config: campaign.config,
       spinDeadlineAt: campaign.spin_deadline_at,

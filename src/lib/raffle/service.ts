@@ -86,6 +86,16 @@ export async function getActivePublicCampaign(
   return data ? hydrateCampaign(data) : null
 }
 
+/** Возвращает активную кампанию акции, к которой привязано данное заведение. */
+export async function getActiveCampaignForVenue(
+  restaurantId: string,
+  at: Date = new Date(),
+): Promise<RaffleCampaign | null> {
+  const store = new SupabaseRaffleStore()
+  const campaigns = await store.findActiveCampaignsForVenue(restaurantId, at)
+  return campaigns[0] ?? null
+}
+
 /** Гарантирует уникальный referral_code у пользователя. */
 export async function ensureUserReferralCode(userId: string): Promise<string> {
   const admin = createSupabaseAdminClient()

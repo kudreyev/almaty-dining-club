@@ -13,6 +13,23 @@ import { reachMetricaGoal, trackGoal } from '@/lib/analytics-client'
 import { emitValueMoment } from '@/lib/pwa/value-moment'
 import { useWakeLock } from '@/hooks/use-wake-lock'
 import type { OfferType } from '@/lib/offers'
+import { formatSpinsCount } from '@/lib/raffle/format'
+
+type RaffleCampaignHint = {
+  slug: string
+  title: string
+  prizesSummary: string | null
+  spinsFirstVisit: number
+  spinsRepeatVisit: number
+}
+
+type RaffleVisitFeedback = {
+  campaignSlug: string
+  campaignTitle: string
+  prizesSummary: string | null
+  status: 'counted' | 'cooldown' | 'ineligible'
+  spinsAwarded: number
+}
 
 type RedeemTokenCardProps = {
   tokenId: string
@@ -33,6 +50,7 @@ type RedeemTokenCardProps = {
     eventSlug?: string | null
     estimatedSavingsTenge: number | null
   }
+  raffleCampaign?: RaffleCampaignHint | null
 }
 
 function getRemainingMs(expiresAt: string) {
@@ -59,6 +77,7 @@ export function RedeemTokenCard({
   offerId,
   setHeadline = null,
   metricaOffer,
+  raffleCampaign = null,
 }: RedeemTokenCardProps) {
   const router = useRouter()
   const [localExpires, setLocalExpires] = useState(expiresAt)
@@ -146,43 +165,72 @@ export function RedeemTokenCard({
     new Date(extendDeadlineAt).getTime() >= nowMs
   const canExtend = !extendedOnce && extendWindowOpen
   const [redeemed, setRedeemed] = useState(false)
+  const [raffleFeedback, setRaffleFeedback] = useState<RaffleVisitFeedback | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const codeActive = !isExpired && !redeemed
 
   useWakeLock(codeActive)
 
-  const onRedeemed = useCallback(() => {
-    setRedeemed(true)
-    setFullscreen(false)
-    if (metricaOffer) {
-      trackGoal('offer_redeemed', {
-        restaurant_id: restaurantId,
-        offer_id: offerId,
-        restaurant_slug: metricaOffer.restaurantSlug,
-        estimated_savings: metricaOffer.estimatedSavingsTenge,
-        offer_type: metricaOffer.offerType,
-        event_slug: metricaOffer.eventSlug ?? undefined,
-      })
-    }
-    emitValueMoment('code_redeemed')
-  }, [metricaOffer, restaurantId, offerId])
+  const onRedeemed = useCallback(
+    (raffle: RaffleVisitFeedback | null) => {
+      setRedeemed(true)
+      setFullscreen(false)
+      if (raffle) setRaffleFeedback(raffle)
+      if (metricaOffer) {
+        trackGoal('offer_redeemed', {
+          restaurant_id: restaurantId,
+          offer_id: offerId,
+          restaurant_slug: metricaOffer.restaurantSlug,
+          estimated_savings: metricaOffer.estimatedSavingsTenge,
+          offer_type: metricaOffer.offerType,
+          event_slug: metricaOffer.eventSlug ?? undefined,
+        })
+      }
+      emitValueMoment('code_redeemed')
+    },
+    [metricaOffer, restaurantId, offerId],
+  )
 
   useEffect(() => {
     if (!codeActive) return
     let cancelled = false
     let fired = false
+    let followUpTimer: number | null = null
+
+    const fetchStatus = async () => {
+      const res = await fetch(
+        `/api/redeem-tokens/${encodeURIComponent(tokenId)}/used`,
+      )
+      if (!res.ok) return null
+      return (await res.json()) as {
+        usedAt?: string | null
+        raffle?: RaffleVisitFeedback | null
+      }
+    }
 
     const check = async () => {
       if (cancelled || fired) return
       try {
-        const res = await fetch(
-          `/api/redeem-tokens/${encodeURIComponent(tokenId)}/used`,
-        )
-        if (!res.ok) return
-        const body = (await res.json()) as { usedAt?: string | null }
-        if (!body.usedAt) return
+        const body = await fetchStatus()
+        if (!body?.usedAt) return
         fired = true
-        onRedeemed()
+        onRedeemed(body.raffle ?? null)
+
+        // Если опрос попал в короткое окно между погашением кода и записью визита в акцию —
+        // один раз дочитываем начисленные прокруты через 1.2 сек.
+        if (!body.raffle && raffleCampaign) {
+          followUpTimer = window.setTimeout(async () => {
+            if (cancelled) return
+            try {
+              const retry = await fetchStatus()
+              if (!cancelled && retry?.raffle) {
+                setRaffleFeedback(retry.raffle)
+              }
+            } catch {
+              /* ignore */
+            }
+          }, 1200)
+        }
       } catch {
         /* ignore */
       }
@@ -193,19 +241,78 @@ export function RedeemTokenCard({
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      if (followUpTimer !== null) window.clearTimeout(followUpTimer)
     }
-  }, [codeActive, tokenId, onRedeemed])
+  }, [codeActive, tokenId, onRedeemed, raffleCampaign])
 
   const masked = '•'.repeat(Math.min(tokenCode.length, 8))
 
   const timerLabel = isExpired ? 'Код истёк' : `Осталось: ${formatTime(remainingMs)}`
 
   if (redeemed) {
+    const campaignSlug = raffleFeedback?.campaignSlug ?? raffleCampaign?.slug ?? null
+    const prizesSummary = raffleFeedback?.prizesSummary ?? raffleCampaign?.prizesSummary ?? null
+    const spinsAwarded = raffleFeedback?.spinsAwarded ?? 0
+    const visitStatus = raffleFeedback?.status ?? null
+
     return (
-      <div className="mt-8 rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-center text-emerald-900">
-        <p className="text-4xl" aria-hidden="true">✓</p>
-        <p className="mt-2 text-xl font-semibold">Код погашен</p>
-        <p className="mt-1 text-sm text-emerald-800">Приятного аппетита! Следующий код — в каталоге.</p>
+      <div className="mt-8 space-y-4">
+        <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-center text-emerald-900">
+          <p className="text-4xl" aria-hidden="true">✓</p>
+          <p className="mt-2 text-xl font-semibold">Код погашен</p>
+          <p className="mt-1 text-sm text-emerald-800">
+            Приятного аппетита! Следующий код — в каталоге.
+          </p>
+        </div>
+
+        {campaignSlug ? (
+          <div className="rounded-3xl border border-[#DC4F40]/25 bg-[#FFF5F3] p-5 text-center">
+            <span className="inline-flex rounded-full bg-[#DC4F40]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#DC4F40]">
+              Акция КудаКлаба на КудаФесте
+            </span>
+
+            {spinsAwarded > 0 ? (
+              <>
+                <p className="mt-2.5 text-lg font-bold text-neutral-900">
+                  +{formatSpinsCount(spinsAwarded)} начислено!
+                </p>
+                <p className="mt-1 text-sm text-neutral-600">
+                  Крутите колесо, копите баллы и участвуйте в розыгрыше призов.
+                  {prizesSummary ? ` ${prizesSummary}` : ''}
+                </p>
+              </>
+            ) : visitStatus === 'cooldown' ? (
+              <>
+                <p className="mt-2.5 text-base font-bold text-neutral-900">
+                  Визит в это заведение сегодня уже засчитан
+                </p>
+                <p className="mt-1 text-sm text-neutral-600">
+                  Откройте акцию, чтобы покрутить накопленные прокруты или оставить отзыв с фото за
+                  дополнительный прокрут.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-2.5 text-lg font-bold text-neutral-900">
+                  Участвуйте в акции КудаФеста!
+                </p>
+                <p className="mt-1 text-sm text-neutral-600">
+                  За визиты в заведения КудаФеста начисляются прокруты колеса. Копите баллы и
+                  выигрывайте призы!
+                  {prizesSummary ? ` ${prizesSummary}` : ''}
+                </p>
+              </>
+            )}
+
+            <Button
+              href={`/raffle/${campaignSlug}`}
+              className="mt-4 w-full bg-[#DC4F40] text-white hover:opacity-95"
+              size="lg"
+            >
+              {spinsAwarded > 0 ? 'Крутить колесо →' : 'Перейти к акции →'}
+            </Button>
+          </div>
+        ) : null}
       </div>
     )
   }

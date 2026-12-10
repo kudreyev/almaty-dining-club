@@ -21,7 +21,7 @@ import { isLoginOtpAllowed, recordLoginOtpSend } from '@/lib/auth/otp-rate-limit
 import { normalizeToE164Like } from '@/lib/kz-phone'
 import { ensureProfilePhone } from '@/lib/profile-sync'
 import { logAnalyticsEvent } from '@/lib/analytics'
-import { parseUtmCookieValue, UTM_COOKIE_NAME } from '@/lib/utm'
+import { parseUtmCookieValue, REF_COOKIE_NAME, UTM_COOKIE_NAME } from '@/lib/utm'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { handleSignupReferralForActiveCampaigns } from '@/lib/raffle/service'
@@ -145,13 +145,24 @@ export async function verifyWhatsAppLoginCode(
     })
 
     const utm = parseUtmCookieValue(cookieStore.get(UTM_COOKIE_NAME)?.value)
+    const refFromForm = String(formData.get('ref_code') || '').trim().slice(0, 128) || null
+    const refFromCookieRaw = cookieStore.get(REF_COOKIE_NAME)?.value
+    const refFromCookie = refFromCookieRaw
+      ? decodeURIComponent(refFromCookieRaw).trim().slice(0, 128) || null
+      : null
+    const resolvedRefCode = refFromForm ?? refFromCookie ?? utm.ref_code ?? null
+    const effectiveUtm = {
+      ...utm,
+      ...(resolvedRefCode ? { ref_code: resolvedRefCode } : {}),
+    }
+
     const deviceIdRaw = cookieStore.get('kc_device_id')?.value
     const deviceId = deviceIdRaw ? decodeURIComponent(deviceIdRaw).slice(0, 128) : null
 
     const { firstVerification } = await ensureProfilePhone(data.user.id, phoneE164, {
-      utm_source: utm.utm_source,
-      utm_campaign: utm.utm_campaign,
-      ref_code: utm.ref_code,
+      utm_source: effectiveUtm.utm_source,
+      utm_campaign: effectiveUtm.utm_campaign,
+      ref_code: resolvedRefCode,
     })
     isNewUser = firstVerification
 
@@ -172,14 +183,14 @@ export async function verifyWhatsAppLoginCode(
       await logAnalyticsEvent({
         event_name: 'signup_completed',
         user_id: data.user.id,
-        meta: Object.fromEntries(Object.entries(utm).filter(([, v]) => v != null)),
+        meta: Object.fromEntries(Object.entries(effectiveUtm).filter(([, v]) => v != null)),
       })
     }
 
-    if (utm.ref_code) {
+    if (resolvedRefCode) {
       await handleSignupReferralForActiveCampaigns({
         userId: data.user.id,
-        refCode: utm.ref_code,
+        refCode: resolvedRefCode,
         isNewUser: firstVerification,
         deviceId,
       })

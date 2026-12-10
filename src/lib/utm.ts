@@ -1,6 +1,7 @@
 /** UTM / promo attribution: cookie kc_utm (уходит в meta signup_completed). */
 
 export const UTM_COOKIE_NAME = 'kc_utm'
+export const REF_COOKIE_NAME = 'kc_ref'
 export const UTM_COOKIE_MAX_AGE_SEC = 30 * 24 * 60 * 60 // 30 дней
 
 export type UtmAttribution = {
@@ -61,17 +62,33 @@ export function serializeUtmCookie(a: UtmAttribution): string {
 
 export function parseUtmCookieValue(raw: string | null | undefined): UtmAttribution {
   if (!raw) return { ...EMPTY }
-  try {
-    const parsed = JSON.parse(decodeURIComponent(raw)) as Record<string, unknown>
-    return {
-      utm_source: clean(parsed.utm_source),
-      utm_medium: clean(parsed.utm_medium),
-      utm_campaign: clean(parsed.utm_campaign),
-      promo_code: clean(parsed.promo_code),
-      ref_code: clean(parsed.ref_code),
+  const parseJson = (input: string): Record<string, unknown> | null => {
+    try {
+      const parsed = JSON.parse(input) as unknown
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null
+    } catch {
+      return null
     }
-  } catch {
-    return { ...EMPTY }
+  }
+
+  let parsed = parseJson(raw)
+  if (!parsed) {
+    try {
+      parsed = parseJson(decodeURIComponent(raw))
+    } catch {
+      parsed = null
+    }
+  }
+  if (!parsed) return { ...EMPTY }
+
+  return {
+    utm_source: clean(parsed.utm_source),
+    utm_medium: clean(parsed.utm_medium),
+    utm_campaign: clean(parsed.utm_campaign),
+    promo_code: clean(parsed.promo_code),
+    ref_code: clean(parsed.ref_code),
   }
 }
 

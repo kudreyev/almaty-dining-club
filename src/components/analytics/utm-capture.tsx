@@ -8,10 +8,12 @@
  */
 
 import { useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 import {
   hasAnyUtm,
   parseUtmCookieValue,
   parseUtmFromSearchParams,
+  REF_COOKIE_NAME,
   serializeUtmCookie,
   UTM_COOKIE_MAX_AGE_SEC,
   UTM_COOKIE_NAME,
@@ -26,6 +28,8 @@ function getCookieRaw(name: string): string | null {
 }
 
 export function UtmCapture() {
+  const pathname = usePathname()
+
   useEffect(() => {
     try {
       const secure = window.location.protocol === 'https:' ? '; Secure' : ''
@@ -43,11 +47,14 @@ export function UtmCapture() {
       const fromUrl = parseUtmFromSearchParams(params)
       if (!hasAnyUtm(fromUrl)) return
 
+      if (fromUrl.ref_code) {
+        document.cookie = `${REF_COOKIE_NAME}=${encodeURIComponent(fromUrl.ref_code)}; Path=/; Max-Age=${UTM_COOKIE_MAX_AGE_SEC}; SameSite=Lax${secure}`
+      }
+
       const existingRaw = getCookieRaw(UTM_COOKIE_NAME)
       if (existingRaw) {
         const existing = parseUtmCookieValue(existingRaw)
-        // Не перезаписываем существующий ref_code, но дописываем если его не было.
-        if (existing.ref_code || !fromUrl.ref_code) return
+        if (!fromUrl.ref_code || existing.ref_code === fromUrl.ref_code) return
         const merged = { ...existing, ref_code: fromUrl.ref_code }
         const value = encodeURIComponent(serializeUtmCookie(merged))
         document.cookie = `${UTM_COOKIE_NAME}=${value}; Path=/; Max-Age=${UTM_COOKIE_MAX_AGE_SEC}; SameSite=Lax${secure}`
@@ -59,7 +66,7 @@ export function UtmCapture() {
     } catch {
       // ignore
     }
-  }, [])
+  }, [pathname])
 
   return null
 }

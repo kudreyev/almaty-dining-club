@@ -66,12 +66,12 @@ export async function Header() {
       className="sticky top-0 z-50 border-b border-gray-200/80 bg-white/90 backdrop-blur-lg"
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
     >
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-5">
-        <div className="flex items-center gap-1">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
+        <div className="flex shrink-0 items-center gap-1">
           <StandaloneBackButton fallbackHref={`/${city}`} />
           <Link
             href={`/${city}`}
-            className="font-semibold text-neutral-900"
+            className="whitespace-nowrap font-semibold text-neutral-900"
             style={{ fontSize: '18px', letterSpacing: '-0.4px' }}
           >
             Kuda<span style={{ color: '#D85A30' }}>club</span>
@@ -104,7 +104,7 @@ export async function Header() {
           ) : null}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
           <CitySelector current={city} />
           {!user ? (
             <>
@@ -119,9 +119,9 @@ export async function Header() {
                 href={loginHref}
                 goal="login_cta_click"
                 source="header"
-                className="inline-flex items-center justify-center rounded-lg bg-[#D85A30] px-3.5 py-[7px] text-[13px] font-medium text-white transition-opacity hover:opacity-95"
+                className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#D85A30] px-2.5 py-[6px] text-[12px] font-medium text-white transition-opacity hover:opacity-95 sm:px-3.5 sm:py-[7px] sm:text-[13px]"
               >
-                <span className="md:hidden">Получить доступ</span>
+                <span className="md:hidden">Войти</span>
                 <span className="hidden md:inline">Получить доступ бесплатно</span>
               </GoalLink>
             </>
@@ -129,17 +129,13 @@ export async function Header() {
             <>
               <Link
                 href="/app/me"
-                className="inline-flex items-center justify-center font-medium text-white transition-opacity hover:opacity-95"
-                style={{
-                  background: '#D85A30',
-                  borderRadius: '8px',
-                  padding: '7px 14px',
-                  fontSize: '13px',
-                }}
+                className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#D85A30] px-3 py-[6px] text-[13px] font-medium text-white transition-opacity hover:opacity-95 sm:px-3.5 sm:py-[7px]"
               >
                 Кабинет
               </Link>
-              <LogoutButton />
+              <div className="hidden md:block">
+                <LogoutButton />
+              </div>
             </>
           )}
           <MobileMenu

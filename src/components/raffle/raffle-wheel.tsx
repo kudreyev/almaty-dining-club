@@ -72,10 +72,10 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
   )
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[320px] items-center justify-center select-none">
+    <div className="relative mx-auto flex w-full max-w-[300px] items-center justify-center overflow-hidden p-2 select-none sm:max-w-[320px]">
       {/* Указатель сверху */}
       <div
-        className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 drop-shadow-sm"
+        className="pointer-events-none absolute top-0 left-1/2 z-20 -translate-x-1/2 drop-shadow-sm"
         aria-hidden="true"
       >
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
@@ -89,19 +89,20 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
       </div>
 
       {/* Вращающийся диск */}
-      <div
-        className="w-full"
-        style={{
-          transform: `rotate(${rotationDeg}deg)`,
-          transition: spinning ? 'transform 4.2s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
-        }}
-      >
-        <svg
-          viewBox="0 0 320 320"
-          className="h-auto w-full drop-shadow-md"
-          role="img"
-          aria-label="Колесо акции КудаКлаба на КудаФесте"
+      <div className="w-full overflow-hidden rounded-full">
+        <div
+          className="w-full will-change-transform"
+          style={{
+            transform: `rotate(${rotationDeg}deg)`,
+            transition: spinning ? 'transform 4.2s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
+          }}
         >
+          <svg
+            viewBox="0 0 320 320"
+            className="block h-auto w-full"
+            role="img"
+            aria-label="Колесо акции КудаКлаба на КудаФесте"
+          >
           <circle cx={cx} cy={cy} r={r + 4} fill="#1F2937" />
           {renderedSectors.map((s) => (
             <g key={s.idx}>
@@ -133,6 +134,7 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
             KUDA
           </text>
         </svg>
+        </div>
       </div>
     </div>
   )

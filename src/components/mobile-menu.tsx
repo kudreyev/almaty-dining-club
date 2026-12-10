@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { GoalLink } from '@/components/analytics/goal-link'
+import { LogoutButton } from '@/components/logout-button'
 
 type NavLink = { href: string; label: string }
 
@@ -88,7 +89,14 @@ export function MobileMenu({
                   Войти
                 </Link>
               </>
-            ) : null}
+            ) : (
+              <>
+                <div className="my-2 h-px bg-gray-100" />
+                <div className="px-1" onClick={() => setOpen(false)}>
+                  <LogoutButton />
+                </div>
+              </>
+            )}
           </nav>
         </div>
       ) : null}

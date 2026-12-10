@@ -36,7 +36,7 @@ export function CitySelector({ current }: { current: City }) {
         value={current}
         onChange={(e) => handleChange(e.target.value as City)}
         aria-label="Выбрать город"
-        className="cursor-pointer appearance-none rounded-lg border border-gray-200 bg-white py-2 pl-8 pr-7 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-accent/40"
+        className="cursor-pointer appearance-none rounded-lg border border-gray-200 bg-white py-1.5 pl-7 pr-6 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-accent/40 sm:py-2 sm:pl-8 sm:pr-7 sm:text-sm"
       >
         {CITIES.map((city) => (
           <option key={city} value={city}>

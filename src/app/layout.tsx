@@ -94,11 +94,11 @@ export default function RootLayout({
           <SessionKeepAlive />
           <PwaAppBadge />
           <StandaloneExternalLinks />
-          <div className="flex min-h-screen flex-col bg-[#fafaf9] text-gray-900">
+          <div className="flex min-h-screen flex-col overflow-x-clip bg-[#fafaf9] text-gray-900">
             <HeaderShell>
               <Header />
             </HeaderShell>
-            <main className="flex-1">{children}</main>
+            <main className="min-w-0 flex-1">{children}</main>
             <Footer />
           </div>
           <PromptHost />

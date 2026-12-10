@@ -775,7 +775,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
                   setTab(key)
                   if (key === 'leaderboard') void sendEvent('leaderboard_view')
                 }}
-                className={`rounded-xl px-1.5 py-2 text-xs font-medium transition-colors sm:text-sm ${
+                className={`min-w-0 truncate rounded-xl px-1 py-2 text-[11px] font-medium transition-colors sm:px-1.5 sm:text-sm ${
                   tab === key
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-600 hover:text-neutral-900'
@@ -788,7 +788,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
 
           {/* Вкладка 1: Колесо + кнопка «Шансы» */}
           {tab === 'wheel' ? (
-            <Card padding="lg" className="space-y-5 text-center">
+            <Card padding="lg" className="space-y-5 overflow-hidden text-center">
               <div className="flex items-center justify-end">
                 <button
                   type="button"

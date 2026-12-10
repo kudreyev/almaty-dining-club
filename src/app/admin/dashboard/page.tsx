@@ -304,7 +304,7 @@ export default async function AdminDashboardPage() {
 
   const quickLinks = [
     { href: '/admin/events', label: 'Фестивали' },
-    { href: '/admin/raffle', label: 'Розыгрыш КудаФеста' },
+    { href: '/admin/raffle', label: 'Акция КудаФеста' },
     { href: '/admin/events/new', label: 'Новый фестиваль' },
     { href: '/admin/restaurants', label: 'Заведения' },
     { href: '/admin/offers', label: 'Офферы' },

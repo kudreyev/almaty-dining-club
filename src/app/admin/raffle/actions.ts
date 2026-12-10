@@ -4,12 +4,21 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdmin } from '@/lib/admin'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
-import { DEFAULT_RAFFLE_CONFIG, resolveRaffleConfig, type RaffleCampaignStatus } from '@/lib/raffle/config'
+import { recordRaffleAudit } from '@/lib/raffle/audit'
+import {
+  DEFAULT_RAFFLE_CONFIG,
+  resolveRaffleConfig,
+  validateRaffleConfig,
+  type RaffleCampaignConfig,
+  type RaffleCampaignStatus,
+} from '@/lib/raffle/config'
 import { normalizePhoneDigits } from '@/lib/raffle/format'
+import type { DisqualifyReasonCode } from '@/lib/raffle/reasons'
 import {
   adminAnnulVisit,
-  adminDisqualifyParticipant,
+  adminDisqualifyOrRestoreParticipant,
   adminRunAutoSpinAndClose,
+  expireUnclaimedWinnersForCampaign,
   freezeCampaignDraw,
   getCampaignById,
   moderateOrDeleteReview,
@@ -29,7 +38,6 @@ function slugify(input: string): string {
 function parseAlmatyDateTime(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) throw new Error('Укажите дату и время.')
-  // Если пришёл формат из <input type="datetime-local"> (YYYY-MM-DDTHH:mm), трактуем как Asia/Almaty (+05:00).
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
     return new Date(`${trimmed}:00+05:00`).toISOString()
   }
@@ -38,15 +46,30 @@ function parseAlmatyDateTime(value: string): string {
   return d.toISOString()
 }
 
-function parseConfigJson(raw: string): Record<string, unknown> {
+function parseAndValidateConfigJson(raw: string):
+  | { ok: true; config: RaffleCampaignConfig }
+  | { ok: false; error: string } {
   const trimmed = raw.trim()
-  if (!trimmed) return { ...DEFAULT_RAFFLE_CONFIG }
-  const parsed = JSON.parse(trimmed) as Record<string, unknown>
-  return resolveRaffleConfig(parsed)
+  let parsed: Record<string, unknown>
+  if (!trimmed) {
+    parsed = { ...DEFAULT_RAFFLE_CONFIG }
+  } else {
+    try {
+      parsed = JSON.parse(trimmed) as Record<string, unknown>
+    } catch {
+      return { ok: false, error: 'Некорректный JSON в конфиге параметров.' }
+    }
+  }
+  const resolved = resolveRaffleConfig(parsed)
+  const validation = validateRaffleConfig(resolved)
+  if (!validation.ok) {
+    return { ok: false, error: validation.errors.join(' ') }
+  }
+  return { ok: true, config: resolved }
 }
 
 export async function createRaffleCampaign(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const admin = createSupabaseAdminClient()
 
   const title = String(formData.get('title') ?? '').trim()
@@ -57,7 +80,14 @@ export async function createRaffleCampaign(formData: FormData) {
   const drawAt = parseAlmatyDateTime(String(formData.get('draw_at') ?? ''))
   const rulesUrl = String(formData.get('rules_url') ?? '').trim() || null
   const prizesSummary = String(formData.get('prizes_summary') ?? '').trim() || null
-  const config = parseConfigJson(String(formData.get('config_json') ?? ''))
+
+  const cfgRes = parseAndValidateConfigJson(String(formData.get('config_json') ?? ''))
+  if (!cfgRes.ok) {
+    redirect(`/admin/raffle?error=${encodeURIComponent(cfgRes.error)}`)
+  }
+  if (rulesUrl && !cfgRes.config.full_rules_url) {
+    cfgRes.config.full_rules_url = rulesUrl
+  }
 
   if (!title || !slug) {
     redirect('/admin/raffle?error=invalid_fields')
@@ -72,9 +102,9 @@ export async function createRaffleCampaign(formData: FormData) {
       starts_at: startsAt,
       ends_at: endsAt,
       draw_at: drawAt,
-      rules_url: rulesUrl,
+      rules_url: cfgRes.config.full_rules_url || rulesUrl,
       prizes_summary: prizesSummary,
-      config,
+      config: cfgRes.config,
       status: 'draft',
     })
     .select('id')
@@ -84,7 +114,16 @@ export async function createRaffleCampaign(formData: FormData) {
     redirect(`/admin/raffle?error=${encodeURIComponent(error?.message ?? 'create_failed')}`)
   }
 
-  // Если выбрали фестиваль, автоматически подтянем его заведения
+  await recordRaffleAudit({
+    campaignId: data.id,
+    actorUserId: user.id,
+    action: 'config_updated',
+    targetType: 'campaign',
+    targetId: data.id,
+    reason: 'Создание кампании',
+    meta: { rules_version: cfgRes.config.rules_version },
+  })
+
   if (eventIdRaw) {
     const { data: evVenues } = await admin
       .from('event_venues')
@@ -106,10 +145,13 @@ export async function createRaffleCampaign(formData: FormData) {
 }
 
 export async function updateRaffleCampaign(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const admin = createSupabaseAdminClient()
 
   const id = String(formData.get('id') ?? '').trim()
+  const existing = await getCampaignById(id)
+  if (!existing) redirect('/admin/raffle')
+
   const title = String(formData.get('title') ?? '').trim()
   const status = String(formData.get('status') ?? 'draft') as RaffleCampaignStatus
   const eventIdRaw = String(formData.get('event_id') ?? '').trim()
@@ -119,11 +161,12 @@ export async function updateRaffleCampaign(formData: FormData) {
   const rulesUrl = String(formData.get('rules_url') ?? '').trim() || null
   const prizesSummary = String(formData.get('prizes_summary') ?? '').trim() || null
 
-  let config: Record<string, unknown>
-  try {
-    config = parseConfigJson(String(formData.get('config_json') ?? ''))
-  } catch {
-    redirect(`/admin/raffle/${id}?error=invalid_json`)
+  const cfgRes = parseAndValidateConfigJson(String(formData.get('config_json') ?? ''))
+  if (!cfgRes.ok) {
+    redirect(`/admin/raffle/${id}?error=${encodeURIComponent(cfgRes.error)}`)
+  }
+  if (rulesUrl && !cfgRes.config.full_rules_url) {
+    cfgRes.config.full_rules_url = rulesUrl
   }
 
   const { error } = await admin
@@ -135,15 +178,44 @@ export async function updateRaffleCampaign(formData: FormData) {
       starts_at: startsAt,
       ends_at: endsAt,
       draw_at: drawAt,
-      rules_url: rulesUrl,
+      rules_url: cfgRes.config.full_rules_url || rulesUrl,
       prizes_summary: prizesSummary,
-      config,
+      config: cfgRes.config,
       updated_at: new Date().toISOString(),
     })
     .eq('id', id)
 
   if (error) {
     redirect(`/admin/raffle/${id}?error=${encodeURIComponent(error.message)}`)
+  }
+
+  await recordRaffleAudit({
+    campaignId: id,
+    actorUserId: user.id,
+    action: 'config_updated',
+    targetType: 'campaign',
+    targetId: id,
+    reason: `Обновление настроек кампании (статус: ${status})`,
+    meta: {
+      old_status: existing.status,
+      new_status: status,
+      rules_version: cfgRes.config.rules_version,
+    },
+  })
+
+  if (existing.config.rules_version !== cfgRes.config.rules_version) {
+    await recordRaffleAudit({
+      campaignId: id,
+      actorUserId: user.id,
+      action: 'rules_version_updated',
+      targetType: 'campaign',
+      targetId: id,
+      reason: `Версия правил изменена: ${existing.config.rules_version} → ${cfgRes.config.rules_version}`,
+      meta: {
+        old_rules_version: existing.config.rules_version,
+        new_rules_version: cfgRes.config.rules_version,
+      },
+    })
   }
 
   revalidatePath(`/admin/raffle/${id}`)
@@ -259,12 +331,21 @@ export async function removeExcludedPhone(formData: FormData) {
 }
 
 export async function triggerAutoSpinNow(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const campaign = await getCampaignById(campaignId)
   if (!campaign) redirect('/admin/raffle')
 
   const res = await adminRunAutoSpinAndClose(campaign)
+  await recordRaffleAudit({
+    campaignId,
+    actorUserId: user.id,
+    action: 'config_updated',
+    targetType: 'campaign',
+    targetId: campaignId,
+    reason: `Ручное закрытие и автопрокрут (${res.autoSpinsDone} прокрутов)`,
+  })
+
   revalidatePath(`/admin/raffle/${campaignId}`)
   redirect(
     `/admin/raffle/${campaignId}?saved=${encodeURIComponent(`autospin_${res.autoSpinsDone}`)}`,
@@ -272,25 +353,43 @@ export async function triggerAutoSpinNow(formData: FormData) {
 }
 
 export async function toggleDisqualifyParticipant(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const participantId = String(formData.get('participant_id') ?? '').trim()
   const disqualify = String(formData.get('disqualify') ?? '') === 'true'
-  const reason = String(formData.get('reason') ?? '').trim()
+  const reasonCode = String(formData.get('reason_code') ?? '').trim() as DisqualifyReasonCode
+  const comment = String(formData.get('comment') ?? '').trim()
 
-  await adminDisqualifyParticipant(participantId, reason, disqualify)
+  const campaign = await getCampaignById(campaignId)
+  if (!campaign) redirect('/admin/raffle')
+
+  try {
+    await adminDisqualifyOrRestoreParticipant({
+      campaign,
+      participantId,
+      disqualify,
+      reasonCode: disqualify ? reasonCode : undefined,
+      comment,
+      actorUserId: user.id,
+    })
+  } catch (err) {
+    redirect(
+      `/admin/raffle/${campaignId}/participants?selected=${encodeURIComponent(participantId)}&error=${encodeURIComponent(err instanceof Error ? err.message : 'Ошибка')}`,
+    )
+  }
+
   revalidatePath(`/admin/raffle/${campaignId}/participants`)
   redirect(`/admin/raffle/${campaignId}/participants?selected=${encodeURIComponent(participantId)}`)
 }
 
 export async function annulVisitAction(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const participantId = String(formData.get('participant_id') ?? '').trim()
   const visitId = String(formData.get('visit_id') ?? '').trim()
   const reason = String(formData.get('reason') ?? '').trim() || 'Аннулировано администратором'
 
-  await adminAnnulVisit(visitId, reason)
+  await adminAnnulVisit({ visitId, reason, actorUserId: user.id })
   revalidatePath(`/admin/raffle/${campaignId}/participants`)
   redirect(`/admin/raffle/${campaignId}/participants?selected=${encodeURIComponent(participantId)}`)
 }
@@ -329,13 +428,13 @@ export async function resolveFlagAction(formData: FormData) {
 }
 
 export async function freezeDrawAction(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const campaign = await getCampaignById(campaignId)
   if (!campaign) redirect('/admin/raffle')
 
   try {
-    await freezeCampaignDraw(campaign)
+    await freezeCampaignDraw(campaign, user.id)
   } catch (err) {
     redirect(
       `/admin/raffle/${campaignId}/draw?error=${encodeURIComponent(err instanceof Error ? err.message : 'Ошибка заморозки')}`,
@@ -347,14 +446,14 @@ export async function freezeDrawAction(formData: FormData) {
 }
 
 export async function runDrawAction(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const seed = String(formData.get('seed') ?? '').trim()
   const campaign = await getCampaignById(campaignId)
   if (!campaign) redirect('/admin/raffle')
 
   try {
-    await runCampaignDrawWithSeed(campaign, seed)
+    await runCampaignDrawWithSeed(campaign, seed, user.id)
   } catch (err) {
     redirect(
       `/admin/raffle/${campaignId}/draw?error=${encodeURIComponent(err instanceof Error ? err.message : 'Ошибка запуска')}`,
@@ -366,24 +465,37 @@ export async function runDrawAction(formData: FormData) {
 }
 
 export async function updateWinnerStatusAction(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const admin = createSupabaseAdminClient()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const winnerId = String(formData.get('winner_id') ?? '').trim()
   const status = String(formData.get('status') ?? 'verified')
   const note = String(formData.get('note') ?? '').trim() || null
 
-  await admin
-    .from('raffle_winners')
-    .update({ status, note, updated_at: new Date().toISOString() })
-    .eq('id', winnerId)
+  const nowIso = new Date().toISOString()
+  const patch: Record<string, unknown> = { status, note, updated_at: nowIso }
+  if (status === 'awarded') {
+    patch.awarded_at = nowIso
+  }
+
+  await admin.from('raffle_winners').update(patch).eq('id', winnerId)
+
+  await recordRaffleAudit({
+    campaignId,
+    actorUserId: user.id,
+    action: 'winner_status_updated',
+    targetType: 'winner',
+    targetId: winnerId,
+    reason: note ?? `Статус изменён на ${status}`,
+    meta: { status },
+  })
 
   revalidatePath(`/admin/raffle/${campaignId}/draw`)
   redirect(`/admin/raffle/${campaignId}/draw`)
 }
 
 export async function replaceWinnerAction(formData: FormData) {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const campaignId = String(formData.get('campaign_id') ?? '').trim()
   const winnerId = String(formData.get('winner_id') ?? '').trim()
   const note = String(formData.get('note') ?? '').trim()
@@ -391,7 +503,7 @@ export async function replaceWinnerAction(formData: FormData) {
   if (!campaign) redirect('/admin/raffle')
 
   try {
-    await replaceDisqualifiedWinner({ campaign, winnerId, note })
+    await replaceDisqualifiedWinner({ campaign, winnerId, note, actorUserId: user.id })
   } catch (err) {
     redirect(
       `/admin/raffle/${campaignId}/draw?error=${encodeURIComponent(err instanceof Error ? err.message : 'Ошибка замены')}`,
@@ -400,6 +512,17 @@ export async function replaceWinnerAction(formData: FormData) {
 
   revalidatePath(`/admin/raffle/${campaignId}/draw`)
   redirect(`/admin/raffle/${campaignId}/draw?saved=replaced`)
+}
+
+export async function expireUnclaimedWinnersAction(formData: FormData) {
+  const { user } = await requireAdmin()
+  const campaignId = String(formData.get('campaign_id') ?? '').trim()
+  const campaign = await getCampaignById(campaignId)
+  if (!campaign) redirect('/admin/raffle')
+
+  const res = await expireUnclaimedWinnersForCampaign(campaign, new Date(), user.id)
+  revalidatePath(`/admin/raffle/${campaignId}/draw`)
+  redirect(`/admin/raffle/${campaignId}/draw?saved=${encodeURIComponent(`expired_${res.replaced}`)}`)
 }
 
 export async function publishDrawResultsAction(formData: FormData) {

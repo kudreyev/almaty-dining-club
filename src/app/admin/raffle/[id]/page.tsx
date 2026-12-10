@@ -19,7 +19,6 @@ export const dynamic = 'force-dynamic'
 
 function toAlmatyDateTimeLocal(iso: string): string {
   const d = new Date(iso)
-  // Asia/Almaty = UTC+5
   const shifted = new Date(d.getTime() + 5 * 60 * 60 * 1000)
   return shifted.toISOString().slice(0, 16)
 }
@@ -30,7 +29,7 @@ type PageProps = {
 }
 
 export default async function AdminRaffleCampaignPage({ params, searchParams }: PageProps) {
-  await requireAdmin()
+  const { isFinance } = await requireAdmin()
   const { id } = await params
   const { saved, error } = await searchParams
   const campaign = await getCampaignById(id)
@@ -90,7 +89,7 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link href="/admin/raffle" className="text-sm text-gray-500 hover:text-gray-900">
-            ← Все розыгрыши
+            ← Все кампании акции
           </Link>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{campaign.title}</h1>
           <p className="mt-1 text-xs text-gray-500">
@@ -98,7 +97,8 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             <Link href={`/raffle/${campaign.slug}`} className="underline">
               /raffle/{campaign.slug}
             </Link>{' '}
-            · Дедлайн прокрута: {formatAlmatyDate(campaign.spin_deadline_at)}
+            · Версия правил: <strong>{campaign.config.rules_version}</strong> · Дедлайн прокрута:{' '}
+            {formatAlmatyDate(campaign.spin_deadline_at)}
           </p>
         </div>
 
@@ -122,10 +122,24 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             Флаги ({openFlagsCount ?? 0})
           </Link>
           <Link
+            href={`/admin/raffle/${campaign.id}/audit`}
+            className="rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-medium text-gray-800 hover:bg-gray-50"
+          >
+            Журнал действий
+          </Link>
+          {isFinance ? (
+            <Link
+              href={`/admin/raffle/${campaign.id}/finance`}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+            >
+              Финансы / ИИН
+            </Link>
+          ) : null}
+          <Link
             href={`/admin/raffle/${campaign.id}/draw`}
             className="rounded-xl bg-[#DC4F40] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
           >
-            Проведение розыгрыша →
+            Розыгрыш призов →
           </Link>
         </div>
       </div>
@@ -139,13 +153,14 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
         <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">Ошибка: {error}</div>
       ) : null}
 
-      {/* Выгрузки CSV (P1) */}
+      {/* Выгрузки CSV */}
       <Card padding="md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-gray-900">Выгрузки CSV</h2>
             <p className="text-xs text-gray-500">
-              Участники, актуальный рейтинг и журнал всех визитов с сотрудниками.
+              Участники (с согласиями и баллами), актуальный рейтинг и журнал визитов. Выгрузка для
+              бухгалтерии с ИИН доступна только роли финансов.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -167,6 +182,14 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             >
               ↓ Визиты CSV
             </a>
+            {isFinance ? (
+              <a
+                href={`/api/admin/raffle/${campaign.id}/export?kind=accounting`}
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                ↓ Бухгалтерия CSV
+              </a>
+            ) : null}
           </div>
         </div>
       </Card>
@@ -195,9 +218,9 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
                 className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm"
               >
                 <option value="draft">draft (черновик — скрыт от гостей)</option>
-                <option value="active">active (идёт розыгрыш)</option>
+                <option value="active">active (идёт акция)</option>
                 <option value="closed">closed (прокрут закрыт, ждём эфира)</option>
-                <option value="drawn">drawn (розыгрыш проведён)</option>
+                <option value="drawn">drawn (итоги акции подведены)</option>
               </select>
             </div>
           </div>
@@ -252,11 +275,13 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600">Ссылка на полные правила</label>
+              <label className="block text-xs font-medium text-gray-600">
+                Ссылка на полные правила (full_rules_url)
+              </label>
               <input
                 name="rules_url"
                 type="url"
-                defaultValue={campaign.rules_url ?? ''}
+                defaultValue={campaign.config.full_rules_url || campaign.rules_url || ''}
                 className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
               />
             </div>
@@ -273,11 +298,13 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
 
           <div>
             <label className="block text-xs font-medium text-gray-600">
-              Конфиг параметров (JSON — изменения действуют сразу без релиза)
+              Конфиг параметров (JSON — включает organizer, prizes, min_age, rules_version,
+              appeal_days, prize_claim_days; не сохранится при несовпадении количества в prizes с
+              top_winners_count / random_winners_count)
             </label>
             <textarea
               name="config_json"
-              rows={12}
+              rows={18}
               defaultValue={JSON.stringify(campaign.config, null, 2)}
               className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-mono text-xs"
             />
@@ -381,8 +408,8 @@ export default async function AdminRaffleCampaignPage({ params, searchParams }: 
             Исключённые номера ({excludedPhones?.length ?? 0})
           </h2>
           <p className="text-xs text-gray-500">
-            Сотрудники (user_kind=staff) и админы исключаются автоматически. Сюда добавляйте
-            телефоны персонала заведений и организаторов.
+            Сотрудники (user_kind=staff), админы и роль финансов исключаются автоматически. Сюда
+            добавляйте телефоны персонала заведений и организаторов.
           </p>
         </div>
 

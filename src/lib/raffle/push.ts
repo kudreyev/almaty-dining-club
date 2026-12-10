@@ -1,8 +1,8 @@
 import { sendPush } from '@/lib/messaging/push-messaging'
-import { formatAlmatyDate, formatSpinsCount } from './format'
+import { formatAlmatyDate, formatDaysCount, formatSpinsCount } from './format'
 
 /**
- * Уведомления розыгрыша КудаФеста (раздел 12 спецификации).
+ * Уведомления акции КудаКлаба на КудаФесте (раздел 12 спецификации).
  * Поверх существующего Web Push (VAPID) из push-messaging.ts.
  * Best-effort: ошибки пушей никогда не ломают основной сценарий.
  */
@@ -22,7 +22,7 @@ export async function pushVisitAwarded(args: {
   await sendPush(
     args.userId,
     {
-      title: 'Розыгрыш КудаФеста',
+      title: 'Акция КудаКлаба на КудаФесте',
       body,
       url: `/raffle/${args.campaignSlug}`,
       tag: `raffle-visit:${args.campaignSlug}`,
@@ -105,7 +105,7 @@ export async function pushUnacceptedRulesReminder(args: {
     args.userId,
     {
       title: 'У вас есть прокруты',
-      body: 'У вас есть прокруты в розыгрыше КудаФеста. Откройте и крутите!',
+      body: 'У вас есть прокруты в акции КудаКлаба на КудаФесте. Откройте и крутите!',
       url: `/raffle/${args.campaignSlug}`,
       tag: `raffle-join:${args.campaignSlug}`,
       campaign: `raffle_join:${args.campaignSlug}`,
@@ -133,24 +133,60 @@ export async function pushDeadlineReminder(args: {
   )
 }
 
+export async function pushParticipantDisqualified(args: {
+  userId: string
+  campaignSlug: string
+  reasonText: string
+  organizerContact: string
+  appealDays: number
+}) {
+  const contact = args.organizerContact.trim() || 'поддержку КудаКлаба'
+  await sendPush(
+    args.userId,
+    {
+      title: 'Участие в акции приостановлено',
+      body: `Причина: ${args.reasonText}. Вы можете обжаловать решение в течение ${formatDaysCount(args.appealDays)}: ${contact}`,
+      url: `/raffle/${args.campaignSlug}`,
+      tag: `raffle-disq:${args.campaignSlug}`,
+      campaign: `raffle_disq:${args.campaignSlug}`,
+    },
+    { bypassLimits: true },
+  )
+}
+
+export async function pushWinnerPrizeClaim(args: {
+  userId: string
+  campaignSlug: string
+  prizeName?: string | null
+  claimDays: number
+}) {
+  const prizePart = args.prizeName ? ` (${args.prizeName})` : ''
+  await sendPush(
+    args.userId,
+    {
+      title: 'Вы победили в акции КудаКлаба!',
+      body: `Откройте экран «Получить приз»${prizePart} и заполните данные в течение ${formatDaysCount(args.claimDays)}.`,
+      url: `/raffle/${args.campaignSlug}`,
+      tag: `raffle-win:${args.campaignSlug}`,
+      campaign: `raffle_win:${args.campaignSlug}`,
+    },
+    { bypassLimits: true },
+  )
+}
+
 export async function pushDrawResults(args: {
   campaignSlug: string
   participantUserIds: string[]
   winnerUserIds: string[]
+  claimDays: number
 }) {
   const winnerSet = new Set(args.winnerUserIds)
   for (const userId of args.winnerUserIds) {
-    await sendPush(
+    await pushWinnerPrizeClaim({
       userId,
-      {
-        title: 'Вы выиграли в розыгрыше КудаФеста!',
-        body: 'Поздравляем! Откройте итоги — скоро мы свяжемся с вами для вручения приза.',
-        url: `/raffle/${args.campaignSlug}/results`,
-        tag: `raffle-win:${args.campaignSlug}`,
-        campaign: `raffle_win:${args.campaignSlug}`,
-      },
-      { bypassLimits: true },
-    )
+      campaignSlug: args.campaignSlug,
+      claimDays: args.claimDays,
+    })
   }
 
   for (const userId of args.participantUserIds) {
@@ -158,8 +194,8 @@ export async function pushDrawResults(args: {
     await sendPush(
       userId,
       {
-        title: 'Итоги розыгрыша КудаФеста',
-        body: 'Победители определены. Проверьте итоги и снапшот розыгрыша.',
+        title: 'Итоги акции КудаКлаба на КудаФесте',
+        body: 'Победители определены. Откройте итоги акции и проверьте снапшот.',
         url: `/raffle/${args.campaignSlug}/results`,
         tag: `raffle-results:${args.campaignSlug}`,
         campaign: `raffle_results:${args.campaignSlug}`,

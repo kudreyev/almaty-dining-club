@@ -17,11 +17,11 @@ const STATUS_LABELS: Record<string, { label: string; color: 'dark' | 'green' | '
   draft: { label: 'Черновик', color: 'dark' },
   active: { label: 'Активна', color: 'green' },
   closed: { label: 'Закрыта (ждёт эфира)', color: 'blue' },
-  drawn: { label: 'Разыграна', color: 'accent' },
+  drawn: { label: 'Итоги подведены', color: 'accent' },
 }
 
 export default async function AdminRaffleListPage({ searchParams }: PageProps) {
-  await requireAdmin()
+  const { isFinance } = await requireAdmin()
   const { error } = await searchParams
   const admin = createSupabaseAdminClient()
 
@@ -44,9 +44,12 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-5 py-8">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Розыгрыши КудаФеста</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          Акции КудаКлаба на КудаФесте
+        </h1>
         <p className="mt-1 text-sm text-gray-500">
-          Кампании, параметры колеса, участники, модерация отзывов, флаги и проведение розыгрыша.
+          Кампании, параметры колеса и призов, участники, модерация отзывов, флаги, журнал действий
+          и проведение розыгрыша призов.
         </p>
       </div>
 
@@ -54,7 +57,6 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
         <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">Ошибка: {error}</div>
       ) : null}
 
-      {/* Список кампаний */}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-gray-800">Кампании</h2>
         {campaigns.length === 0 ? (
@@ -79,8 +81,9 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
                         <Badge color={badge.color}>{badge.label}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-gray-500">
-                        slug: <code>{c.slug}</code> · визиты: {formatAlmatyDate(c.starts_at)} —{' '}
-                        {formatAlmatyDate(c.ends_at)} · эфир: {formatAlmatyDate(c.draw_at)}
+                        slug: <code>{c.slug}</code> · правила v{c.config.rules_version} · визиты:{' '}
+                        {formatAlmatyDate(c.starts_at)} — {formatAlmatyDate(c.ends_at)} · эфир:{' '}
+                        {formatAlmatyDate(c.draw_at)}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -109,10 +112,24 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
                         Флаги
                       </Link>
                       <Link
+                        href={`/admin/raffle/${c.id}/audit`}
+                        className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-50"
+                      >
+                        Журнал
+                      </Link>
+                      {isFinance ? (
+                        <Link
+                          href={`/admin/raffle/${c.id}/finance`}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+                        >
+                          Финансы
+                        </Link>
+                      ) : null}
+                      <Link
                         href={`/admin/raffle/${c.id}/draw`}
                         className="rounded-lg bg-[#DC4F40] px-3 py-1.5 text-xs font-medium text-white hover:opacity-95"
                       >
-                        Розыгрыш
+                        Итоги
                       </Link>
                     </div>
                   </div>
@@ -123,7 +140,6 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
         )}
       </section>
 
-      {/* Создание новой кампании */}
       <section>
         <Card padding="lg">
           <h2 className="text-lg font-semibold text-gray-900">Создать кампанию</h2>
@@ -134,7 +150,7 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
                 <input
                   name="title"
                   required
-                  placeholder="Розыгрыш КудаФеста — Декабрь 2026"
+                  placeholder="Акция КудаКлаба на КудаФесте — Декабрь 2026"
                   className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
                 />
               </div>
@@ -176,7 +192,7 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600">
-                  Эфир розыгрыша (Алматы)
+                  Прямой эфир (Алматы)
                 </label>
                 <input
                   name="draw_at"
@@ -206,7 +222,7 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600">
-                  Ссылка на полные правила (опционально)
+                  Ссылка на полные правила (full_rules_url)
                 </label>
                 <input
                   name="rules_url"
@@ -219,22 +235,23 @@ export default async function AdminRaffleListPage({ searchParams }: PageProps) {
 
             <div>
               <label className="block text-xs font-medium text-gray-600">
-                Краткое описание призов (показывается в шапке розыгрыша)
+                Краткое описание призов (показывается в шапке акции)
               </label>
               <input
                 name="prizes_summary"
-                placeholder="Главный приз + 5 случайных призов в прямом эфире"
+                placeholder="Главный приз лидеру по баллам + 5 случайных призов в прямом эфире"
                 className="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-gray-600">
-                Конфиг параметров (JSON из раздела 5)
+                Конфиг параметров (JSON из раздела 5 — сумма призов в prizes должна совпадать с
+                top_winners_count и random_winners_count)
               </label>
               <textarea
                 name="config_json"
-                rows={12}
+                rows={16}
                 defaultValue={defaultConfigJson}
                 className="mt-1 w-full rounded-xl border border-gray-200 p-3 font-mono text-xs"
               />

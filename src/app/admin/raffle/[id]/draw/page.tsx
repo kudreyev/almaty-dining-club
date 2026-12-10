@@ -3,8 +3,9 @@ import { notFound } from 'next/navigation'
 import { requireAdmin } from '@/lib/admin'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { getCampaignById, loadCampaignRankedEntries } from '@/lib/raffle/service'
-import { formatAlmatyDate, formatTicketsCount, maskParticipantName } from '@/lib/raffle/format'
+import { formatAlmatyDate, formatPointsCount, maskParticipantName } from '@/lib/raffle/format'
 import {
+  expireUnclaimedWinnersAction,
   freezeDrawAction,
   publishDrawResultsAction,
   replaceWinnerAction,
@@ -22,7 +23,7 @@ type PageProps = {
 }
 
 export default async function AdminRaffleDrawPage({ params, searchParams }: PageProps) {
-  await requireAdmin()
+  const { isFinance } = await requireAdmin()
   const { id } = await params
   const { saved, error } = await searchParams
   const campaign = await getCampaignById(id)
@@ -64,7 +65,7 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
     const { data: wRows } = await admin
       .from('raffle_winners')
       .select(
-        '*, raffle_participants(participant_number, profiles(phone, display_name))',
+        'id, participant_id, prize_type, prize_name, prize_value_kzt, rank, draw_index, points, status, claim_deadline_at, claim_full_name, claim_submitted_at, awarded_at, note, raffle_participants(participant_number, publicity_consent, profiles(phone, display_name))',
       )
       .eq('draw_id', draw.id)
       .order('prize_type', { ascending: false })
@@ -75,18 +76,29 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-8">
-      <div>
-        <Link href={`/admin/raffle/${campaign.id}`} className="text-sm text-gray-500 hover:text-gray-900">
-          ← Назад к кампании
-        </Link>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-          Инструмент розыгрыша — {campaign.title}
-        </h1>
-        <p className="mt-1 text-xs text-gray-500">
-          Главных призов: {campaign.config.top_winners_count} · Случайных призов:{' '}
-          {campaign.config.random_winners_count} · Активных участников с билетиками:{' '}
-          {rankedPreview.length}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link href={`/admin/raffle/${campaign.id}`} className="text-sm text-gray-500 hover:text-gray-900">
+            ← Назад к кампании
+          </Link>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+            Розыгрыш призов — {campaign.title}
+          </h1>
+          <p className="mt-1 text-xs text-gray-500">
+            Главных призов: {campaign.config.top_winners_count} · Случайных призов:{' '}
+            {campaign.config.random_winners_count} · Активных участников с баллами:{' '}
+            {rankedPreview.length}
+          </p>
+        </div>
+
+        {isFinance ? (
+          <Link
+            href={`/admin/raffle/${campaign.id}/finance`}
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+          >
+            Раздел финансов (ИИН и CSV бухгалтерии) →
+          </Link>
+        ) : null}
       </div>
 
       {saved ? (
@@ -98,7 +110,6 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
         <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       ) : null}
 
-      {/* Чек-лист перед эфиром */}
       <Card padding="md" className="space-y-1 text-xs text-gray-700">
         <p className="font-semibold text-gray-900">Чек-лист перед заморозкой:</p>
         <p>
@@ -166,14 +177,14 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
       {/* Шаг 2: Ввод сида и запуск */}
       <Card padding="lg" className="space-y-3">
         <h2 className="text-base font-semibold text-gray-900">
-          2. Запуск розыгрыша с сидом (в прямом эфире)
+          2. Запуск розыгрыша призов с сидом (в прямом эфире)
         </h2>
         {!draw ? (
           <p className="text-xs text-gray-500">Сначала выполните шаг 1 — заморозьте снапшот.</p>
         ) : draw.run_at ? (
           <div className="text-sm text-gray-700">
             <p>
-              Розыгрыш проведён {formatAlmatyDate(draw.run_at)} · Сид:{' '}
+              Розыгрыш призов проведён {formatAlmatyDate(draw.run_at)} · Сид:{' '}
               <code className="rounded bg-neutral-100 px-2 py-0.5 font-bold">{draw.seed}</code> ·
               Последний шаг случайного выбора: <code>i = {draw.last_draw_index}</code>
             </p>
@@ -191,7 +202,7 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
               type="submit"
               className="rounded-xl bg-[#DC4F40] px-5 py-2 text-sm font-semibold text-white hover:opacity-95"
             >
-              Запустить розыгрыш
+              Запустить розыгрыш призов
             </button>
           </form>
         )}
@@ -204,17 +215,28 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
             <h2 className="text-base font-semibold text-gray-900">
               3. Победители ({winners.length})
             </h2>
-            <form action={publishDrawResultsAction}>
-              <input type="hidden" name="campaign_id" value={campaign.id} />
-              <button
-                type="submit"
-                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-              >
-                {draw.published_at
-                  ? 'Опубликовано (отправить пуши повторно)'
-                  : 'Опубликовать итоги и отправить пуши'}
-              </button>
-            </form>
+            <div className="flex flex-wrap gap-2">
+              <form action={expireUnclaimedWinnersAction}>
+                <input type="hidden" name="campaign_id" value={campaign.id} />
+                <button
+                  type="submit"
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  Заменить просрочивших срок ({campaign.config.prize_claim_days} дн.)
+                </button>
+              </form>
+              <form action={publishDrawResultsAction}>
+                <input type="hidden" name="campaign_id" value={campaign.id} />
+                <button
+                  type="submit"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  {draw.published_at
+                    ? 'Опубликовано (отправить пуши повторно)'
+                    : 'Опубликовать итоги акции и отправить пуши'}
+                </button>
+              </form>
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -225,6 +247,7 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
                   : w.raffle_participants
               ) as {
                 participant_number?: number
+                publicity_consent?: boolean
                 profiles?:
                   | { phone?: string; display_name?: string }
                   | Array<{ phone?: string; display_name?: string }>
@@ -243,18 +266,23 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge color={w.prize_type === 'top' ? 'accent' : 'dark'}>
-                        {w.prize_type === 'top'
-                          ? `Главный приз #${Number(w.rank ?? 1)}`
-                          : `Случайный (i=${Number(w.draw_index ?? 0)})`}
+                        {(w.prize_name as string | null) ||
+                          (w.prize_type === 'top'
+                            ? `Главный приз #${Number(w.rank ?? 1)}`
+                            : `Случайный (i=${Number(w.draw_index ?? 0)})`)}
                       </Badge>
                       <span className="font-semibold text-neutral-900">
-                        {maskParticipantName(prof?.display_name, Number(part?.participant_number ?? 0))}
+                        {maskParticipantName(
+                          prof?.display_name,
+                          Number(part?.participant_number ?? 0),
+                          Boolean(part?.publicity_consent),
+                        )}
                       </span>
                       <span className="font-mono text-xs text-gray-500">{prof?.phone ?? '—'}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold tabular-nums">
-                        {formatTicketsCount(Number(w.tickets))}
+                        {formatPointsCount(Number(w.points))}
                       </span>
                       <Badge
                         color={
@@ -269,6 +297,21 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
                       </Badge>
                     </div>
                   </div>
+
+                  <p className="mt-1.5 text-xs text-gray-600">
+                    Данные получения приза:{' '}
+                    {w.claim_submitted_at ? (
+                      <span className="font-medium text-emerald-700">
+                        заполнены ({String(w.claim_full_name ?? 'ФИО')},{' '}
+                        {formatAlmatyDate(String(w.claim_submitted_at))}) — ИИН доступен только роли
+                        финансов
+                      </span>
+                    ) : w.claim_deadline_at ? (
+                      <span>ожидаем до {formatAlmatyDate(String(w.claim_deadline_at))}</span>
+                    ) : (
+                      <span>не заполнены</span>
+                    )}
+                  </p>
 
                   {w.note ? (
                     <p className="mt-1 text-xs text-gray-500">Заметка: {String(w.note)}</p>
@@ -325,7 +368,7 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
           </div>
 
           <div className="pt-2 text-xs text-gray-500">
-            Публичная страница итогов:{' '}
+            Публичная страница итогов акции:{' '}
             <Link href={`/raffle/${campaign.slug}/results`} className="underline">
               /raffle/{campaign.slug}/results
             </Link>

@@ -8,11 +8,11 @@ type RaffleWheelProps = {
   spinning: boolean
 }
 
-function sectorColor(tickets: number, index: number): { fill: string; text: string } {
-  if (tickets >= 5) return { fill: '#D97706', text: '#FFFFFF' } // Золотой джекпот (5)
-  if (tickets === 4) return { fill: '#DC4F40', text: '#FFFFFF' } // Фирменный красный KudaFest (4)
-  if (tickets === 3) return { fill: '#1F2937', text: '#FFFFFF' } // Графитовый (3)
-  if (tickets === 2) return { fill: '#FDE8E4', text: '#991B1B' } // Мягкий коралловый (2)
+function sectorColor(points: number, index: number): { fill: string; text: string } {
+  if (points >= 5) return { fill: '#D97706', text: '#FFFFFF' } // Максимальный сектор (5 баллов)
+  if (points === 4) return { fill: '#DC4F40', text: '#FFFFFF' } // Фирменный красный KudaFest (4)
+  if (points === 3) return { fill: '#1F2937', text: '#FFFFFF' } // Графитовый (3)
+  if (points === 2) return { fill: '#FDE8E4', text: '#991B1B' } // Мягкий коралловый (2)
   return index % 2 === 0
     ? { fill: '#FFFFFF', text: '#374151' }
     : { fill: '#F9FAFB', text: '#374151' }
@@ -53,15 +53,15 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
 
   const renderedSectors = useMemo(
     () =>
-      sectors.map((tickets, idx) => {
+      sectors.map((points, idx) => {
         const startAngle = idx * sliceDeg
         const endAngle = (idx + 1) * sliceDeg
         const midAngle = startAngle + sliceDeg / 2
         const labelPos = polarToCartesian(cx, cy, r * 0.76, midAngle)
-        const colors = sectorColor(tickets, idx)
+        const colors = sectorColor(points, idx)
         return {
           idx,
-          tickets,
+          points,
           path: describeSectorPath(cx, cy, r, startAngle, endAngle),
           labelPos,
           midAngle,
@@ -79,7 +79,12 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
         aria-hidden="true"
       >
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-          <path d="M14 26L3 6C2.3 4.7 3.2 3 4.7 3H23.3C24.8 3 25.7 4.7 25 6L14 26Z" fill="#DC4F40" stroke="#FFFFFF" strokeWidth="2" />
+          <path
+            d="M14 26L3 6C2.3 4.7 3.2 3 4.7 3H23.3C24.8 3 25.7 4.7 25 6L14 26Z"
+            fill="#DC4F40"
+            stroke="#FFFFFF"
+            strokeWidth="2"
+          />
         </svg>
       </div>
 
@@ -88,16 +93,14 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
         className="w-full"
         style={{
           transform: `rotate(${rotationDeg}deg)`,
-          transition: spinning
-            ? 'transform 4.2s cubic-bezier(0.14, 0.85, 0.22, 1)'
-            : 'none',
+          transition: spinning ? 'transform 4.2s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
         }}
       >
         <svg
           viewBox="0 0 320 320"
           className="h-auto w-full drop-shadow-md"
           role="img"
-          aria-label="Колесо розыгрыша КудаФеста"
+          aria-label="Колесо акции КудаКлаба на КудаФесте"
         >
           <circle cx={cx} cy={cy} r={r + 4} fill="#1F2937" />
           {renderedSectors.map((s) => (
@@ -113,11 +116,10 @@ export function RaffleWheel({ sectors, rotationDeg, spinning }: RaffleWheelProps
                 dominantBaseline="central"
                 transform={`rotate(${s.midAngle}, ${s.labelPos.x}, ${s.labelPos.y})`}
               >
-                {s.tickets}
+                {s.points}
               </text>
             </g>
           ))}
-          {/* Центральная кнопка-ось */}
           <circle cx={cx} cy={cy} r="28" fill="#FFFFFF" stroke="#DC4F40" strokeWidth="4" />
           <text
             x={cx}
@@ -147,11 +149,9 @@ export function computeNextWheelRotation(
 ): number {
   const sliceDeg = 360 / Math.max(1, totalSectors)
   const sectorCenter = (targetSectorIndex + 0.5) * sliceDeg
-  // Чтобы sectorCenter оказался на 0° (вверху), колесо должно иметь угол (360 - sectorCenter) mod 360.
   const desiredMod = (360 - (sectorCenter % 360)) % 360
   const currentMod = ((currentDeg % 360) + 360) % 360
   let delta = desiredMod - currentMod
   if (delta <= 0) delta += 360
-  // Добавляем 5 полных оборотов для красивой анимации.
   return currentDeg + 360 * 5 + delta
 }

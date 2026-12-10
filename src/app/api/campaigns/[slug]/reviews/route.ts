@@ -55,8 +55,8 @@ export async function POST(
   if (!outcome.ok) {
     const messages: Record<typeof outcome.reason, string> = {
       invalid_rating: 'Выберите оценку от 1 до 5.',
-      deadline_passed: 'Приём отзывов для этого розыгрыша уже завершён.',
-      ineligible: 'Этот аккаунт не участвует в розыгрыше.',
+      deadline_passed: 'Приём отзывов в рамках акции уже завершён.',
+      ineligible: 'Этот аккаунт не участвует в акции.',
       too_short: `Текст отзыва должен быть не короче ${campaign.config.review_min_text_length} символов.`,
       no_photos: `Прикрепите не меньше ${campaign.config.review_min_photos} фото.`,
       no_visit: 'Отзыв можно оставить только о заведении, где у вас есть засчитанный визит.',

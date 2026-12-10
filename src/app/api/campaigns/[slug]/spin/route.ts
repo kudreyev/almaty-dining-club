@@ -47,9 +47,9 @@ export async function POST(
       no_spins: 409,
     }
     const messageMap: Record<typeof outcome.reason, string> = {
-      rules_not_accepted: 'Сначала примите правила розыгрыша.',
-      disqualified: 'Участие приостановлено.',
-      ineligible: 'Этот аккаунт не участвует в розыгрыше.',
+      rules_not_accepted: 'Сначала подтвердите возраст и примите правила акции.',
+      disqualified: 'Участие в акции приостановлено.',
+      ineligible: 'Этот аккаунт не участвует в акции.',
       deadline_passed: 'Время прокрута уже истекло.',
       no_spins: 'Нет доступных прокрутов.',
     }
@@ -61,8 +61,8 @@ export async function POST(
 
   return NextResponse.json({
     sector_index: outcome.sectorIndex,
-    tickets_won: outcome.ticketsWon,
-    tickets_total: outcome.ticketsTotal,
+    points_won: outcome.pointsWon,
+    points_total: outcome.pointsTotal,
     spins_available: outcome.spinsAvailable,
     idempotent: outcome.idempotent,
   })

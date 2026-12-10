@@ -13,24 +13,38 @@ export function formatSpinsCount(n: number): string {
   return `${n} ${pluralizeRu(n, 'прокрут', 'прокрута', 'прокрутов')}`
 }
 
-export function formatTicketsCount(n: number): string {
-  return `${n} ${pluralizeRu(n, 'билетик', 'билетика', 'билетиков')}`
+export function formatPointsCount(n: number): string {
+  return `${n} ${pluralizeRu(n, 'балл', 'балла', 'баллов')}`
 }
 
 export function formatFriendsCount(n: number): string {
   return `${n} ${pluralizeRu(n, 'друг', 'друга', 'друзей')}`
 }
 
+export function formatDaysCount(n: number): string {
+  return `${n} ${pluralizeRu(n, 'день', 'дня', 'дней')}`
+}
+
+export function formatKzt(value: number): string {
+  return `${new Intl.NumberFormat('ru-RU').format(Math.trunc(value))} ₸`
+}
+
 /**
- * Маскировка имени для рейтинга и публичных итогов (раздел 9.5):
- * «Айгерим Касымова» → «Айгерим К.»
- * «Айгерим» → «Айгерим»
- * без имени → «Участник 4821»
+ * Отображение имени участника в рейтинге и публичных итогах (раздел 9.5):
+ * - Если publicityConsent !== true → всегда «Участник {short_id}».
+ * - Если publicityConsent === true:
+ *   «Айгерим Касымова» → «Айгерим К.»
+ *   «Айгерим» → «Айгерим»
+ *   пустое имя → «Участник {short_id}»
  */
 export function maskParticipantName(
   displayName: string | null | undefined,
   participantNumber: number,
+  publicityConsent = false,
 ): string {
+  if (!publicityConsent) {
+    return `Участник ${participantNumber}`
+  }
   const trimmed = (displayName ?? '').trim().replace(/\s+/g, ' ')
   if (!trimmed) return `Участник ${participantNumber}`
   const parts = trimmed.split(' ')

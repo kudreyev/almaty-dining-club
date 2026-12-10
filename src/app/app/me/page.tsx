@@ -121,12 +121,12 @@ export default async function MePage() {
         >
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
-              Розыгрыш КудаФеста
+              Акция КудаКлаба на КудаФесте
             </p>
             <p className="mt-0.5 text-base font-semibold">{activeRaffle.title}</p>
           </div>
           <span className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#DC4F40]">
-            {activeRaffle.status === 'drawn' ? 'Итоги →' : 'Колесо →'}
+            {activeRaffle.status === 'drawn' ? 'Итоги акции →' : 'Колесо →'}
           </span>
         </Link>
       ) : null}

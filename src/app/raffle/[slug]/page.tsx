@@ -9,14 +9,11 @@ import {
   getGuestCampaignSummary,
   getLeaderboardPayload,
 } from '@/lib/raffle/service'
-import {
-  formatAlmatyDate,
-  formatFriendsCount,
-  formatSpinsCount,
-  formatTicketsCount,
-} from '@/lib/raffle/format'
+import { formatAlmatyDate, formatPointsCount } from '@/lib/raffle/format'
+import { buildCampaignRulesParagraphs, CAMPAIGN_COPY } from '@/lib/raffle/copy'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { RaffleClient } from '@/components/raffle/raffle-client'
 
 export const dynamic = 'force-dynamic'
@@ -29,12 +26,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params
   const campaign = await getCampaignBySlug(slug)
   if (!campaign) {
-    return { title: 'Розыгрыш КудаФеста — KudaClub' }
+    return { title: `${CAMPAIGN_COPY.screenTitle} — KudaClub` }
   }
   return {
     title: `${campaign.title} — KudaClub`,
     description:
-      'Крутите колесо за визиты, приглашённых друзей и отзывы с фото. Главный приз по рейтингу и случайные призы в прямом эфире.',
+      'Крутите колесо за визиты, приглашённых друзей и отзывы с фото. Набирайте баллы и участвуйте в акции КудаКлаба на КудаФесте.',
   }
 }
 
@@ -45,7 +42,6 @@ export default async function RafflePage({ params }: PageProps) {
 
   const [access, city] = await Promise.all([getGuestAccess(), getCurrentCity()])
 
-  // Ссылка на заведения фестиваля (если кампания привязана к events) или каталог города
   let venuesHref = `/${city}`
   if (campaign.event_id) {
     const admin = createSupabaseAdminClient()
@@ -59,16 +55,21 @@ export default async function RafflePage({ params }: PageProps) {
     }
   }
 
-  // Гость без подтверждённого телефона — показываем промо, правила и текущий рейтинг
+  // Гость без подтверждённого телефона — показываем промо, призы, правила и текущий рейтинг
   if (access.kind !== 'member') {
     const leaderboard = await getLeaderboardPayload({ campaign })
     const loginHref = `/login?next=${encodeURIComponent(`/raffle/${campaign.slug}`)}`
+    const rules = buildCampaignRulesParagraphs({
+      config: campaign.config,
+      spinDeadlineAt: campaign.spin_deadline_at,
+      drawAt: campaign.draw_at,
+    })
 
     return (
       <div className="mx-auto max-w-2xl space-y-6 px-5 py-8">
         <div className="rounded-3xl bg-[#DC4F40] p-6 text-white shadow-sm">
           <span className="inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide">
-            Розыгрыш КудаФеста
+            {CAMPAIGN_COPY.screenTitle}
           </span>
           <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">{campaign.title}</h1>
           <p className="mt-2 text-sm text-white/90">
@@ -94,31 +95,68 @@ export default async function RafflePage({ params }: PageProps) {
           </div>
         </div>
 
-        <Card padding="lg">
-          <h2 className="text-lg font-semibold text-neutral-900">Как получить прокруты</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-neutral-700">
-            <li>
-              Показывайте QR КудаКлаба при заказе: первый визит в заведение —{' '}
-              <strong>{formatSpinsCount(campaign.config.spins_first_visit)}</strong>, повторный —{' '}
-              <strong>{formatSpinsCount(campaign.config.spins_repeat_visit)}</strong> (1 раз в
-              сутки на заведение).
-            </li>
-            <li>
-              Приглашайте друзей по ссылке: по{' '}
-              <strong>{formatSpinsCount(campaign.config.referral_spins)}</strong> вам и другу после
-              его первого визита (до {formatFriendsCount(campaign.config.referral_max_rewarded)}).
-            </li>
-            <li>
-              Оставляйте отзыв с фото о посещённом заведении —{' '}
-              <strong>+{formatSpinsCount(campaign.config.review_spins)}</strong>.
-            </li>
-          </ul>
-          <p className="mt-3 text-sm text-neutral-600">
-            Каждый прокрут колеса даёт от 1 до 5 билетиков. Главный приз — лидеру рейтинга, ещё{' '}
-            {campaign.config.random_winners_count} призов разыгрываются случайно среди остальных
-            участников.
-          </p>
-          <Button href={loginHref} className="mt-5 w-full">
+        {/* Список призов из config.prizes */}
+        {campaign.config.prizes.length > 0 ? (
+          <Card padding="md">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+              Призы акции
+            </h2>
+            <ul className="mt-2.5 divide-y divide-neutral-100">
+              {campaign.config.prizes
+                .filter((p) => p.count > 0)
+                .map((prize, idx) => (
+                  <li key={`${prize.type}-${idx}`} className="flex items-center justify-between py-2 text-sm">
+                    <div className="flex items-center gap-2">
+                      <Badge color={prize.type === 'top' ? 'accent' : 'default'}>
+                        {prize.type === 'top' ? 'Лидеру по баллам' : 'Случайный выбор'}
+                      </Badge>
+                      <span className="font-medium text-neutral-900">
+                        {prize.name || (prize.type === 'top' ? 'Главный приз' : 'Приз акции')}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-semibold tabular-nums text-neutral-700">
+                      {prize.count} шт.
+                    </span>
+                  </li>
+                ))}
+            </ul>
+          </Card>
+        ) : null}
+
+        {/* Правила акции (раздел 16.1) + реквизиты организатора */}
+        <Card padding="lg" className="space-y-3 text-sm leading-relaxed text-neutral-700">
+          <h2 className="text-lg font-semibold text-neutral-900">{rules.title}</h2>
+          <p className="font-medium text-neutral-900">{rules.intro}</p>
+          <div>
+            <p className="font-semibold text-neutral-900">Как получить прокруты:</p>
+            <ul className="mt-1 list-disc space-y-1.5 pl-5">
+              {rules.howToEarn.map((line, idx) => (
+                <li key={idx}>{line}</li>
+              ))}
+            </ul>
+          </div>
+          <p>{rules.wheelAndOdds}</p>
+          <div>
+            <p className="font-semibold text-neutral-900">Призы:</p>
+            <ul className="mt-1 list-disc space-y-1.5 pl-5">
+              {rules.prizesBullets.map((line, idx) => (
+                <li key={idx}>{line}</li>
+              ))}
+            </ul>
+          </div>
+          <p className="text-xs text-neutral-600">{rules.fairPlay}</p>
+          <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700">
+            <p>
+              <strong>Организатор:</strong> {campaign.config.organizer.name || 'уточняется'}, БИН{' '}
+              {campaign.config.organizer.bin || 'уточняется'},{' '}
+              {campaign.config.organizer.address || 'уточняется'}
+            </p>
+            <p className="mt-1">
+              <strong>Контакт для вопросов и жалоб:</strong>{' '}
+              {campaign.config.organizer.contact || 'уточняется'}
+            </p>
+          </div>
+          <Button href={loginHref} className="mt-2 w-full">
             Зарегистрироваться за 30 секунд
           </Button>
         </Card>
@@ -143,7 +181,7 @@ export default async function RafflePage({ params }: PageProps) {
                     <span className="font-medium text-neutral-900">{row.display_name}</span>
                   </div>
                   <span className="font-semibold tabular-nums text-neutral-900">
-                    {formatTicketsCount(row.tickets)}
+                    {formatPointsCount(row.points)}
                   </span>
                 </li>
               ))}
@@ -153,7 +191,7 @@ export default async function RafflePage({ params }: PageProps) {
 
         <div className="text-center text-xs text-neutral-500">
           <Link href={`/raffle/${campaign.slug}/results`} className="underline hover:text-neutral-800">
-            Страница итогов и проверки честности
+            {CAMPAIGN_COPY.resultsTitle} и проверка честности
           </Link>
         </div>
       </div>

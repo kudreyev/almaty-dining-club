@@ -3,11 +3,13 @@ import { hydrateCampaign, type RaffleCampaign, type RaffleCampaignConfig } from 
 import {
   annulCampaignVisit,
   closeCampaignAndAutoSpin,
+  hasMandatoryConsents,
   performCampaignSpin,
   processQrVisitConfirmation,
   registerCampaignReferral,
   revokeReviewAndReward,
   submitCampaignReview,
+  type AcceptConsentsInput,
   type ParticipantRecord,
   type RaffleStore,
   type ReferralRecord,
@@ -19,13 +21,14 @@ import {
   type VisitRecord,
 } from './engine'
 import { sortLeaderboardEntries, type SnapshotEntry } from './draw'
-import { normalizePhoneDigits } from './format'
+import { maskParticipantName, normalizePhoneDigits } from './format'
+import type { DisqualifyReasonCode } from './reasons'
 
 /**
  * In-memory реализация RaffleStore для точной проверки всех критериев приёмки из раздела 14
- * (включая уникальные ограничения, конкурентные подтверждения, идемпотентность и отзыв наград).
+ * (включая уникальные ограничения, конкурентные подтверждения, идемпотентность, согласия и отзыв наград).
  */
-class MemoryRaffleStore implements RaffleStore {
+export class MemoryRaffleStore implements RaffleStore {
   campaigns = new Map<string, RaffleCampaign>()
   campaignVenues = new Map<string, Set<string>>()
   users = new Map<string, UserEligibilityProfile>()
@@ -51,19 +54,21 @@ class MemoryRaffleStore implements RaffleStore {
     return `${prefix}-${this.seq}`
   }
 
-  addCampaign(overrides: {
-    id?: string
-    starts_at?: string
-    ends_at?: string
-    draw_at?: string
-    config?: Partial<RaffleCampaignConfig>
-    venues?: string[]
-  } = {}): RaffleCampaign {
+  addCampaign(
+    overrides: {
+      id?: string
+      starts_at?: string
+      ends_at?: string
+      draw_at?: string
+      config?: Partial<RaffleCampaignConfig>
+      venues?: string[]
+    } = {},
+  ): RaffleCampaign {
     const id = overrides.id ?? this.nextId('camp')
     const camp = hydrateCampaign({
       id,
       slug: `slug-${id}`,
-      title: 'КудаФест',
+      title: 'Акция КудаКлаба на КудаФесте',
       event_id: null,
       starts_at: overrides.starts_at ?? '2026-12-01T00:00:00+05:00',
       ends_at: overrides.ends_at ?? '2026-12-20T23:59:59+05:00',
@@ -82,8 +87,10 @@ class MemoryRaffleStore implements RaffleStore {
   addUser(user: Partial<UserEligibilityProfile> & { id: string }): UserEligibilityProfile {
     const profile: UserEligibilityProfile = {
       id: user.id,
-      phone: user.phone !== undefined ? user.phone : `+7701${String(this.seq + 1000000).slice(0, 7)}`,
+      phone:
+        user.phone !== undefined ? user.phone : `+7701${String(this.seq + 1000000).slice(0, 7)}`,
       role: user.role ?? 'user',
+      is_finance: user.is_finance ?? false,
       user_kind: user.user_kind ?? 'customer',
       display_name: user.display_name ?? null,
       referral_code: user.referral_code ?? `ref-${user.id}`,
@@ -99,10 +106,10 @@ class MemoryRaffleStore implements RaffleStore {
     this.excludedPhones.set(campaignId, set)
   }
 
-  getUserTickets(campaignId: string, userId: string): number {
+  getUserPoints(campaignId: string, userId: string): number {
     return this.spins
       .filter((s) => s.campaign_id === campaignId && s.user_id === userId && s.status === 'spun')
-      .reduce((acc, s) => acc + (s.tickets ?? 0), 0)
+      .reduce((acc, s) => acc + (s.points ?? 0), 0)
   }
 
   getUserAvailableSpins(campaignId: string, userId: string): number {
@@ -117,14 +124,23 @@ class MemoryRaffleStore implements RaffleStore {
     for (const p of this.participants.values()) {
       if (p.campaign_id !== campaignId || p.status !== 'active') continue
       const u = this.users.get(p.user_id)
-      if (!u || !u.phone || u.role === 'admin' || (u.user_kind && u.user_kind !== 'customer')) continue
+      if (
+        !u ||
+        !u.phone ||
+        u.role === 'admin' ||
+        u.role === 'finance' ||
+        u.is_finance ||
+        (u.user_kind && u.user_kind !== 'customer')
+      ) {
+        continue
+      }
       if (excluded.has(normalizePhoneDigits(u.phone))) continue
 
       const spun = this.spins.filter(
         (s) => s.campaign_id === campaignId && s.user_id === p.user_id && s.status === 'spun',
       )
-      const tickets = spun.reduce((acc, s) => acc + (s.tickets ?? 0), 0)
-      if (tickets <= 0) continue
+      const points = spun.reduce((acc, s) => acc + (s.points ?? 0), 0)
+      if (points <= 0) continue
       const reachedAt = spun.reduce(
         (max, s) => (s.spun_at && s.spun_at > max ? s.spun_at : max),
         spun[0].spun_at!,
@@ -134,7 +150,8 @@ class MemoryRaffleStore implements RaffleStore {
         userId: p.user_id,
         participantNumber: p.participant_number,
         displayName: u.display_name,
-        tickets,
+        publicityConsent: p.publicity_consent,
+        points,
         reachedAt,
         firstActionAt: p.first_action_at,
       })
@@ -186,21 +203,75 @@ class MemoryRaffleStore implements RaffleStore {
       user_id: userId,
       participant_number: this.seq,
       first_action_at: firstActionAt,
+      rules_version: null,
       rules_accepted_at: null,
+      age_confirmed_at: null,
+      publicity_consent: false,
+      publicity_consent_at: null,
+      rules_notice_seen_version: null,
       status: 'active',
+      disqualify_reason_code: null,
       status_reason: null,
+      disqualified_at: null,
     }
     this.participants.set(key, rec)
     return rec
   }
 
-  async acceptRules(campaignId: string, userId: string, acceptedAt: string, displayName?: string | null) {
-    if (displayName) {
-      const u = this.users.get(userId)
-      if (u) u.display_name = displayName
+  async acceptRules(input: AcceptConsentsInput) {
+    if (!input.ageConfirmed || !input.rulesAccepted) {
+      throw new Error('Mandatory consents required')
     }
-    const p = await this.ensureParticipant(campaignId, userId, acceptedAt)
-    if (!p.rules_accepted_at) p.rules_accepted_at = acceptedAt
+    if (input.displayName) {
+      const u = this.users.get(input.userId)
+      if (u) u.display_name = input.displayName
+    }
+    const p = await this.ensureParticipant(input.campaignId, input.userId, input.acceptedAt)
+    p.rules_version = input.rulesVersion
+    p.rules_accepted_at = p.rules_accepted_at ?? input.acceptedAt
+    p.age_confirmed_at = p.age_confirmed_at ?? input.acceptedAt
+    p.publicity_consent = input.publicityConsent
+    p.publicity_consent_at = input.acceptedAt
+    p.rules_notice_seen_version = input.rulesVersion
+    return p
+  }
+
+  async setPublicityConsent(campaignId: string, userId: string, consent: boolean, at: string) {
+    const p = await this.getParticipant(campaignId, userId)
+    if (!p) return null
+    p.publicity_consent = consent
+    p.publicity_consent_at = at
+    return p
+  }
+
+  async markRulesNoticeSeen(campaignId: string, userId: string, rulesVersion: string) {
+    const p = await this.getParticipant(campaignId, userId)
+    if (p) p.rules_notice_seen_version = rulesVersion
+  }
+
+  async disqualifyParticipant(args: {
+    campaignId: string
+    userId: string
+    reasonCode: DisqualifyReasonCode
+    comment: string | null
+    at: string
+  }) {
+    const p = await this.getParticipant(args.campaignId, args.userId)
+    if (!p) return null
+    p.status = 'disqualified'
+    p.disqualify_reason_code = args.reasonCode
+    p.status_reason = args.comment
+    p.disqualified_at = args.at
+    return p
+  }
+
+  async restoreParticipant(campaignId: string, userId: string) {
+    const p = await this.getParticipant(campaignId, userId)
+    if (!p) return null
+    p.status = 'active'
+    p.disqualify_reason_code = null
+    p.status_reason = null
+    p.disqualified_at = null
     return p
   }
 
@@ -263,7 +334,7 @@ class MemoryRaffleStore implements RaffleStore {
         granted_at: args.grantedAt,
         status: 'available',
         sector_index: null,
-        tickets: null,
+        points: null,
         spun_at: null,
         is_auto: false,
         idempotency_key: null,
@@ -299,7 +370,7 @@ class MemoryRaffleStore implements RaffleStore {
     userId: string
     idempotencyKey: string | null
     sectorIndex: number
-    tickets: number
+    points: number
     spinDeadlineAt: string
     isAuto: boolean
     now: Date
@@ -317,16 +388,16 @@ class MemoryRaffleStore implements RaffleStore {
           idempotent: true,
           spinId: existing.id,
           sectorIndex: existing.sector_index!,
-          ticketsWon: existing.tickets!,
-          ticketsTotal: this.getUserTickets(args.campaignId, args.userId),
+          pointsWon: existing.points!,
+          pointsTotal: this.getUserPoints(args.campaignId, args.userId),
           spinsAvailable: this.getUserAvailableSpins(args.campaignId, args.userId),
         }
       }
     }
 
     const p = await this.getParticipant(args.campaignId, args.userId)
-    if (!p || !p.rules_accepted_at) return { ok: false, reason: 'rules_not_accepted' }
-    if (p.status !== 'active') return { ok: false, reason: 'disqualified' }
+    if (!hasMandatoryConsents(p)) return { ok: false, reason: 'rules_not_accepted' }
+    if (p!.status !== 'active') return { ok: false, reason: 'disqualified' }
     if (!args.isAuto && args.now >= new Date(args.spinDeadlineAt)) {
       return { ok: false, reason: 'deadline_passed' }
     }
@@ -338,7 +409,7 @@ class MemoryRaffleStore implements RaffleStore {
 
     next.status = 'spun'
     next.sector_index = args.sectorIndex
-    next.tickets = args.tickets
+    next.points = args.points
     next.spun_at = args.now.toISOString()
     next.is_auto = args.isAuto
     next.idempotency_key = args.idempotencyKey
@@ -348,8 +419,8 @@ class MemoryRaffleStore implements RaffleStore {
       idempotent: false,
       spinId: next.id,
       sectorIndex: args.sectorIndex,
-      ticketsWon: args.tickets,
-      ticketsTotal: this.getUserTickets(args.campaignId, args.userId),
+      pointsWon: args.points,
+      pointsTotal: this.getUserPoints(args.campaignId, args.userId),
       spinsAvailable: this.getUserAvailableSpins(args.campaignId, args.userId),
     }
   }
@@ -450,7 +521,7 @@ class MemoryRaffleStore implements RaffleStore {
   async listAutoSpinCandidates(campaignId: string) {
     const map = new Map<string, number>()
     for (const p of this.participants.values()) {
-      if (p.campaign_id !== campaignId || p.status !== 'active' || !p.rules_accepted_at) continue
+      if (p.campaign_id !== campaignId || p.status !== 'active' || !hasMandatoryConsents(p)) continue
       const avail = this.getUserAvailableSpins(campaignId, p.user_id)
       if (avail > 0) map.set(p.user_id, avail)
     }
@@ -517,14 +588,13 @@ class MemoryRaffleStore implements RaffleStore {
   }
 }
 
-describe('raffle engine — acceptance criteria (section 14)', () => {
+describe('campaign engine — acceptance criteria (section 14)', () => {
   describe('Visits', () => {
     it('awards 2 spins on first visit and 1 on repeat visit; blocks same venue_day; allows another venue same day', async () => {
       const store = new MemoryRaffleStore()
       const camp = store.addCampaign()
       const u = store.addUser({ id: 'u1' })
 
-      // 1) Первый визит 10 дек 23:30 → +2 прокрута
       const r1 = await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-1',
@@ -534,7 +604,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(r1).toMatchObject({ status: 'counted', spinsAwarded: 2, isFirstAtVenue: true })
 
-      // 2) Та же ночь 11 дек 00:30 в том же заведении → cooldown (0 прокрутов)
       const r2 = await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-1',
@@ -544,7 +613,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(r2).toMatchObject({ status: 'cooldown', spinsAwarded: 0 })
 
-      // 3) 05:59 — всё ещё те же сутки → cooldown
       const r2b = await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-1',
@@ -554,7 +622,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(r2b).toMatchObject({ status: 'cooldown', spinsAwarded: 0 })
 
-      // 4) Другое заведение в те же сутки → засчитывается (+2)
       const rOther = await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-2',
@@ -564,7 +631,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(rOther).toMatchObject({ status: 'counted', spinsAwarded: 2, isFirstAtVenue: true })
 
-      // 5) 06:00 — новые сутки заведения в venue-1 → повторный визит (+1)
       const r3 = await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-1',
@@ -630,11 +696,12 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       expect(after).toBeNull()
     })
 
-    it('rejects excluded phone, staff account, and disqualified participant as ineligible', async () => {
+    it('rejects excluded phone, staff account, finance role, and disqualified participant as ineligible', async () => {
       const store = new MemoryRaffleStore()
       const camp = store.addCampaign()
       const excludedUser = store.addUser({ id: 'u-excl', phone: '+77019998877' })
       const staffUser = store.addUser({ id: 'u-staff', user_kind: 'staff' })
+      const financeUser = store.addUser({ id: 'u-fin', role: 'finance' })
       const disqUser = store.addUser({ id: 'u-disq' })
 
       store.excludePhone(camp.id, '8 (701) 999-88-77')
@@ -642,7 +709,7 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       p.status = 'disqualified'
 
       const ts = new Date('2026-12-10T12:00:00+05:00')
-      for (const uid of [excludedUser.id, staffUser.id, disqUser.id]) {
+      for (const uid of [excludedUser.id, staffUser.id, financeUser.id, disqUser.id]) {
         const res = await processQrVisitConfirmation(store, {
           userId: uid,
           restaurantId: 'venue-1',
@@ -662,7 +729,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       const camp = store.addCampaign()
       const referrer = store.addUser({ id: 'ref-owner', referral_code: 'INVITE1' })
 
-      // Самоприглашение отклоняется
       const selfRes = await registerCampaignReferral(store, {
         campaign: camp,
         refereeUserId: referrer.id,
@@ -673,7 +739,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       expect(selfRes.status).toBe('rejected')
       expect(selfRes.reason).toBe('self_referral')
 
-      // Существующий пользователь не может стать приглашённым
       const oldUser = store.addUser({ id: 'old-user' })
       const oldRes = await registerCampaignReferral(store, {
         campaign: camp,
@@ -685,7 +750,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       expect(oldRes.status).toBe('rejected')
       expect(oldRes.reason).toBe('existing_user')
 
-      // 6 новых друзей: первые 5 награждают обоих, 6-й — только друга
       for (let i = 1; i <= 6; i++) {
         const friend = store.addUser({ id: `friend-${i}`, device_id: `dev-${i}` })
         const reg = await registerCampaignReferral(store, {
@@ -697,8 +761,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
           registeredAt: new Date('2026-12-05T10:00:00+05:00'),
         })
         expect(reg.status).toBe('pending')
-
-        // До визита прокрутов нет
         expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(0)
 
         const visit = await processQrVisitConfirmation(store, {
@@ -709,11 +771,9 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
           confirmedAt: new Date('2026-12-06T12:00:00+05:00'),
         })
         expect(visit?.status).toBe('counted')
-        // Друг получил 2 (визит) + 1 (реферал) = 3 даже для 6-го друга
         expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(3)
       }
 
-      // Пригласивший получил максимум 5 реферальных прокрутов
       expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(5)
     })
 
@@ -742,7 +802,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(1)
       expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(3)
 
-      // Аннулируем визит — оба теряют реферальные прокруты, приглашение снова pending
       const annulRes = await annulCampaignVisit(store, {
         visitId: v1!.status === 'counted' ? v1!.visitId : '',
         reason: 'Фейковый визит',
@@ -752,7 +811,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(0)
       expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(0)
 
-      // Следующий реальный визит снова квалифицирует приглашение
       await processQrVisitConfirmation(store, {
         userId: friend.id,
         restaurantId: 'venue-2',
@@ -766,7 +824,7 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
   })
 
   describe('Reviews', () => {
-    it('enforces visit, length, photo, 1 per venue, rating 1==5, deadline, and revokes spun tickets on reject/delete', async () => {
+    it('enforces visit, length, photo, 1 per venue, rating 1==5, deadline, and revokes spun points on reject/delete', async () => {
       const store = new MemoryRaffleStore()
       const camp = store.addCampaign({
         starts_at: '2026-12-01T00:00:00+05:00',
@@ -775,7 +833,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       const u = store.addUser({ id: 'u-rev' })
       const now = new Date('2026-12-05T15:00:00+05:00')
 
-      // Без визита нельзя
       expect(
         await submitCampaignReview(store, {
           campaign: camp,
@@ -788,7 +845,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         }),
       ).toEqual({ ok: false, reason: 'no_visit' })
 
-      // Засчитываем визит в venue-1 и venue-2
       await processQrVisitConfirmation(store, {
         userId: u.id,
         restaurantId: 'venue-1',
@@ -804,7 +860,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         confirmedAt: now,
       })
 
-      // Короткий текст нельзя
       expect(
         await submitCampaignReview(store, {
           campaign: camp,
@@ -817,7 +872,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         }),
       ).toEqual({ ok: false, reason: 'too_short' })
 
-      // Без фото нельзя
       expect(
         await submitCampaignReview(store, {
           campaign: camp,
@@ -830,7 +884,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         }),
       ).toEqual({ ok: false, reason: 'no_photos' })
 
-      // Оценка 1 даёт прокрут так же, как 5
       const okLow = await submitCampaignReview(store, {
         campaign: camp,
         userId: u.id,
@@ -842,7 +895,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(okLow.ok).toBe(true)
 
-      // Второй отзыв о том же заведении прокрута не даёт
       expect(
         await submitCampaignReview(store, {
           campaign: camp,
@@ -855,8 +907,16 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         }),
       ).toEqual({ ok: false, reason: 'already_rewarded' })
 
-      // Принимаем правила и крутим ВСЕ прокруты (включая прокрут за отзыв)
-      await store.acceptRules(camp.id, u.id, now.toISOString())
+      await store.acceptRules({
+        campaignId: camp.id,
+        userId: u.id,
+        acceptedAt: now.toISOString(),
+        rulesVersion: camp.config.rules_version,
+        ageConfirmed: true,
+        rulesAccepted: true,
+        publicityConsent: false,
+      })
+
       const availableBefore = store.getUserAvailableSpins(camp.id, u.id)
       for (let i = 0; i < availableBefore; i++) {
         await performCampaignSpin(store, {
@@ -864,13 +924,12 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
           userId: u.id,
           idempotencyKey: `key-${i}`,
           now,
-          rng: () => 10, // сектор с 5 билетиками
+          rng: () => 10, // сектор с 5 баллами
         })
       }
-      const ticketsBeforeReject = store.getUserTickets(camp.id, u.id)
-      expect(ticketsBeforeReject).toBe(availableBefore * 5)
+      const pointsBeforeReject = store.getUserPoints(camp.id, u.id)
+      expect(pointsBeforeReject).toBe(availableBefore * 5)
 
-      // Модератор отклоняет отзыв — прокрут (уже прокрученный!) отзывается и билетики исчезают
       await revokeReviewAndReward(store, {
         reviewId: okLow.ok ? okLow.reviewId : '',
         newStatus: 'rejected',
@@ -878,9 +937,8 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         moderatorUserId: 'admin-1',
         now,
       })
-      expect(store.getUserTickets(camp.id, u.id)).toBe(ticketsBeforeReject - 5)
+      expect(store.getUserPoints(camp.id, u.id)).toBe(pointsBeforeReject - 5)
 
-      // Отзыв после spin_deadline_at прокрута не даёт
       const afterDeadline = new Date(new Date(camp.spin_deadline_at).getTime() + 60_000)
       expect(
         await submitCampaignReview(store, {
@@ -896,18 +954,19 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
     })
   })
 
-  describe('Wheel, Idempotency, Auto-spin & Config reactivity', () => {
-    it('accumulates spins before rules accepted, enforces idempotency, auto-spins on deadline and blocks after', async () => {
+  describe('Consents, Wheel, Idempotency, Auto-spin, Disqualification & Restore', () => {
+    it('accumulates spins before mandatory consents, blocks spin without both, stores consent timestamps & version, supports publicity revoke and restore', async () => {
       const store = new MemoryRaffleStore()
       const camp = store.addCampaign({
         starts_at: '2026-12-01T00:00:00+05:00',
         ends_at: '2026-12-10T23:59:59+05:00',
         config: {
-          spins_first_visit: 3, // проверка что берётся из конфига!
+          spins_first_visit: 3,
           review_window_days: 2,
+          rules_version: '1.0',
         },
       })
-      const u1 = store.addUser({ id: 'u-accepted' })
+      const u1 = store.addUser({ id: 'u-accepted', display_name: 'Айгерим Касымова' })
       const u2 = store.addUser({ id: 'u-not-accepted' })
       const now = new Date('2026-12-05T12:00:00+05:00')
 
@@ -926,10 +985,10 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         confirmedAt: now,
       })
 
-      // Конфиг spins_first_visit = 3 сработал без релиза
+      // Прокруты копятся без согласий
       expect(store.getUserAvailableSpins(camp.id, u1.id)).toBe(3)
 
-      // Без принятых правил крутить нельзя, но прокруты копятся
+      // Без двух обязательных согласий крутить нельзя
       const blocked = await performCampaignSpin(store, {
         campaign: camp,
         userId: u1.id,
@@ -938,36 +997,104 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       expect(blocked).toEqual({ ok: false, reason: 'rules_not_accepted' })
 
-      await store.acceptRules(camp.id, u1.id, now.toISOString())
+      // Только одно согласие (без возраста) тоже не проходит
+      const pPartial = await store.getParticipant(camp.id, u1.id)
+      pPartial!.rules_accepted_at = now.toISOString()
+      pPartial!.age_confirmed_at = null
+      expect(
+        await performCampaignSpin(store, {
+          campaign: camp,
+          userId: u1.id,
+          idempotencyKey: 'k-only-rules',
+          now,
+        }),
+      ).toEqual({ ok: false, reason: 'rules_not_accepted' })
+      pPartial!.rules_accepted_at = null
 
-      // Идемпотентный прокрут: повтор с тем же ключом не тратит новый прокрут
+      // Принимаем оба обязательных согласия + согласие на публикацию имени
+      const acceptedPart = await store.acceptRules({
+        campaignId: camp.id,
+        userId: u1.id,
+        acceptedAt: now.toISOString(),
+        rulesVersion: camp.config.rules_version,
+        ageConfirmed: true,
+        rulesAccepted: true,
+        publicityConsent: true,
+      })
+      expect(acceptedPart.rules_version).toBe('1.0')
+      expect(acceptedPart.rules_accepted_at).toBe(now.toISOString())
+      expect(acceptedPart.age_confirmed_at).toBe(now.toISOString())
+      expect(acceptedPart.publicity_consent).toBe(true)
+      expect(acceptedPart.publicity_consent_at).toBe(now.toISOString())
+
+      // Идемпотентный прокрут
       const s1 = await performCampaignSpin(store, {
         campaign: camp,
         userId: u1.id,
         idempotencyKey: 'idem-1',
         now,
-        rng: () => 7, // 4 билетика
+        rng: () => 7, // 4 балла
       })
       const s1Repeat = await performCampaignSpin(store, {
         campaign: camp,
         userId: u1.id,
         idempotencyKey: 'idem-1',
         now,
-        rng: () => 0, // другой сектор, но должен вернуться старый результат
+        rng: () => 0,
       })
-      expect(s1).toMatchObject({ ok: true, idempotent: false, sectorIndex: 7, ticketsWon: 4, spinsAvailable: 2 })
-      expect(s1Repeat).toMatchObject({ ok: true, idempotent: true, sectorIndex: 7, ticketsWon: 4, spinsAvailable: 2 })
+      expect(s1).toMatchObject({
+        ok: true,
+        idempotent: false,
+        sectorIndex: 7,
+        pointsWon: 4,
+        spinsAvailable: 2,
+      })
+      expect(s1Repeat).toMatchObject({
+        ok: true,
+        idempotent: true,
+        sectorIndex: 7,
+        pointsWon: 4,
+        spinsAvailable: 2,
+      })
 
-      // Дедлайн: автопрокрут у u1 (оставшиеся 2 прокрута), у u2 (правила не приняты) — 0
+      // Имя видно в рейтинге с publicity_consent = true
+      let lb = store.buildLeaderboard(camp.id)
+      expect(maskParticipantName(lb[0].displayName, lb[0].participantNumber, lb[0].publicityConsent)).toBe(
+        'Айгерим К.',
+      )
+
+      // Отзываем publicity_consent → имя сразу скрывается на «Участник {short_id}»
+      await store.setPublicityConsent(camp.id, u1.id, false, '2026-12-05T13:00:00+05:00')
+      lb = store.buildLeaderboard(camp.id)
+      expect(maskParticipantName(lb[0].displayName, lb[0].participantNumber, lb[0].publicityConsent)).toBe(
+        `Участник ${acceptedPart.participant_number}`,
+      )
+
+      // Снятие участника: прокруты и баллы замораживаются, но НЕ удаляются; после восстановления возвращаются!
+      await store.disqualifyParticipant({
+        campaignId: camp.id,
+        userId: u1.id,
+        reasonCode: 'multi_account',
+        comment: 'Проверка',
+        at: '2026-12-05T14:00:00+05:00',
+      })
+      expect(store.buildLeaderboard(camp.id)).toHaveLength(0)
+      expect(store.getUserPoints(camp.id, u1.id)).toBe(4) // баллы не удалены
+      expect(store.getUserAvailableSpins(camp.id, u1.id)).toBe(2) // прокруты не удалены
+
+      await store.restoreParticipant(camp.id, u1.id)
+      expect(store.buildLeaderboard(camp.id)).toHaveLength(1)
+      expect(store.buildLeaderboard(camp.id)[0].points).toBe(4)
+
+      // Дедлайн: автопрокрут у u1 (2 прокрута), у u2 (согласия не приняты) — 0
       const deadline = new Date(camp.spin_deadline_at)
-      const closed = await closeCampaignAndAutoSpin(store, camp, deadline, () => 1) // 2 билетика
+      const closed = await closeCampaignAndAutoSpin(store, camp, deadline, () => 1) // 2 балла
       expect(closed).toEqual({ autoSpinsDone: 2, usersAffected: 1 })
       expect(store.getUserAvailableSpins(camp.id, u1.id)).toBe(0)
-      expect(store.getUserTickets(camp.id, u1.id)).toBe(4 + 2 + 2)
-      expect(store.getUserTickets(camp.id, u2.id)).toBe(0)
+      expect(store.getUserPoints(camp.id, u1.id)).toBe(4 + 2 + 2)
+      expect(store.getUserPoints(camp.id, u2.id)).toBe(0)
       expect(camp.status).toBe('closed')
 
-      // После дедлайна крутить нельзя
       const afterDeadline = await performCampaignSpin(store, {
         campaign: camp,
         userId: u1.id,
@@ -975,12 +1102,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
         now: new Date(deadline.getTime() + 1000),
       })
       expect(afterDeadline).toEqual({ ok: false, reason: 'deadline_passed' })
-
-      // Снятый участник исчезает из рейтинга
-      expect(store.buildLeaderboard(camp.id)).toHaveLength(1)
-      const p1 = await store.getParticipant(camp.id, u1.id)
-      p1!.status = 'disqualified'
-      expect(store.buildLeaderboard(camp.id)).toHaveLength(0)
     })
 
     it('raises P1 anti-fraud flags based on campaign config thresholds', async () => {
@@ -994,7 +1115,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       })
       const guest = store.addUser({ id: 'g-flag' })
 
-      // 3 разных суток с одним сотрудником → same_pair_days
       for (let d = 2; d <= 4; d++) {
         await processQrVisitConfirmation(store, {
           userId: guest.id,
@@ -1006,7 +1126,6 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       }
       expect(store.flags.some((f) => f.type === 'same_pair_days')).toBe(true)
 
-      // > 2 визитов одного сотрудника за час → staff_hourly
       for (let k = 1; k <= 3; k++) {
         const u = store.addUser({ id: `g-hr-${k}` })
         await processQrVisitConfirmation(store, {
@@ -1019,8 +1138,11 @@ describe('raffle engine — acceptance criteria (section 14)', () => {
       }
       expect(store.flags.some((f) => f.type === 'staff_hourly')).toBe(true)
 
-      // >= 2 приглашённых с одного устройства → referrals_same_device
-      const refOwner = store.addUser({ id: 'ref-flag', referral_code: 'FLAGCODE', device_id: 'owner-dev' })
+      const refOwner = store.addUser({
+        id: 'ref-flag',
+        referral_code: 'FLAGCODE',
+        device_id: 'owner-dev',
+      })
       for (let k = 1; k <= 2; k++) {
         const friend = store.addUser({ id: `ref-f-${k}`, device_id: 'shared-friend-dev' })
         await registerCampaignReferral(store, {

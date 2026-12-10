@@ -7,7 +7,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 export type AnalyticsEventName =
   | 'signup_completed'
   | 'code_redeemed'
-  // События розыгрыша КудаФеста (раздел 13 спецификации)
+  // События акции КудаКлаба на КудаФесте (раздел 13 спецификации)
   | 'campaign_screen_view'
   | 'campaign_join'
   | 'visit_confirmed'

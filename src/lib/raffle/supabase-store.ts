@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { hydrateCampaign, type RaffleCampaign, type RaffleCampaignRow } from './config'
 import type {
+  AcceptConsentsInput,
   ParticipantRecord,
   RaffleStore,
   ReferralRecord,
@@ -12,6 +13,7 @@ import type {
   UserEligibilityProfile,
   VisitRecord,
 } from './engine'
+import type { DisqualifyReasonCode } from './reasons'
 
 export class SupabaseRaffleStore implements RaffleStore {
   private readonly db: SupabaseClient
@@ -55,7 +57,7 @@ export class SupabaseRaffleStore implements RaffleStore {
   async getUserProfile(userId: string): Promise<UserEligibilityProfile | null> {
     const { data } = await this.db
       .from('profiles')
-      .select('id, phone, role, user_kind, display_name, referral_code, device_id')
+      .select('id, phone, role, is_finance, user_kind, display_name, referral_code, device_id')
       .eq('id', userId)
       .maybeSingle<UserEligibilityProfile>()
     return data ?? null
@@ -64,7 +66,7 @@ export class SupabaseRaffleStore implements RaffleStore {
   async findUserByReferralCode(code: string): Promise<UserEligibilityProfile | null> {
     const { data } = await this.db
       .from('profiles')
-      .select('id, phone, role, user_kind, display_name, referral_code, device_id')
+      .select('id, phone, role, is_finance, user_kind, display_name, referral_code, device_id')
       .ilike('referral_code', code)
       .maybeSingle<UserEligibilityProfile>()
     return data ?? null
@@ -120,25 +122,36 @@ export class SupabaseRaffleStore implements RaffleStore {
     return reloaded
   }
 
-  async acceptRules(
-    campaignId: string,
-    userId: string,
-    acceptedAt: string,
-    displayName?: string | null,
-  ): Promise<ParticipantRecord> {
-    if (displayName && displayName.trim()) {
-      await this.db
-        .from('profiles')
-        .update({ display_name: displayName.trim().slice(0, 60) })
-        .eq('id', userId)
+  async acceptRules(input: AcceptConsentsInput): Promise<ParticipantRecord> {
+    if (!input.ageConfirmed || !input.rulesAccepted) {
+      throw new Error('Mandatory consents (age and rules) are required')
     }
 
-    const participant = await this.ensureParticipant(campaignId, userId, acceptedAt)
-    if (participant.rules_accepted_at) return participant
+    if (input.displayName && input.displayName.trim()) {
+      await this.db
+        .from('profiles')
+        .update({ display_name: input.displayName.trim().slice(0, 60) })
+        .eq('id', input.userId)
+    }
+
+    const participant = await this.ensureParticipant(
+      input.campaignId,
+      input.userId,
+      input.acceptedAt,
+    )
+
+    const patch: Record<string, unknown> = {
+      rules_version: input.rulesVersion,
+      rules_accepted_at: participant.rules_accepted_at ?? input.acceptedAt,
+      age_confirmed_at: participant.age_confirmed_at ?? input.acceptedAt,
+      publicity_consent: input.publicityConsent,
+      publicity_consent_at: input.acceptedAt,
+      rules_notice_seen_version: input.rulesVersion,
+    }
 
     const { data, error } = await this.db
       .from('raffle_participants')
-      .update({ rules_accepted_at: acceptedAt })
+      .update(patch)
       .eq('id', participant.id)
       .select('*')
       .single<ParticipantRecord>()
@@ -147,6 +160,86 @@ export class SupabaseRaffleStore implements RaffleStore {
       throw new Error(`Failed to accept rules: ${error?.message ?? 'unknown'}`)
     }
     return data
+  }
+
+  async setPublicityConsent(
+    campaignId: string,
+    userId: string,
+    consent: boolean,
+    at: string,
+  ): Promise<ParticipantRecord | null> {
+    const participant = await this.getParticipant(campaignId, userId)
+    if (!participant) return null
+
+    const { data, error } = await this.db
+      .from('raffle_participants')
+      .update({
+        publicity_consent: consent,
+        publicity_consent_at: at,
+      })
+      .eq('id', participant.id)
+      .select('*')
+      .single<ParticipantRecord>()
+
+    if (error) throw new Error(`Failed to update publicity_consent: ${error.message}`)
+    return data
+  }
+
+  async markRulesNoticeSeen(
+    campaignId: string,
+    userId: string,
+    rulesVersion: string,
+  ): Promise<void> {
+    await this.db
+      .from('raffle_participants')
+      .update({ rules_notice_seen_version: rulesVersion })
+      .eq('campaign_id', campaignId)
+      .eq('user_id', userId)
+  }
+
+  async disqualifyParticipant(args: {
+    campaignId: string
+    userId: string
+    reasonCode: DisqualifyReasonCode
+    comment: string | null
+    at: string
+  }): Promise<ParticipantRecord | null> {
+    const { data, error } = await this.db
+      .from('raffle_participants')
+      .update({
+        status: 'disqualified',
+        disqualify_reason_code: args.reasonCode,
+        status_reason: args.comment,
+        disqualified_at: args.at,
+      })
+      .eq('campaign_id', args.campaignId)
+      .eq('user_id', args.userId)
+      .select('*')
+      .maybeSingle<ParticipantRecord>()
+
+    if (error) throw new Error(`Failed to disqualify participant: ${error.message}`)
+    return data ?? null
+  }
+
+  async restoreParticipant(
+    campaignId: string,
+    userId: string,
+  ): Promise<ParticipantRecord | null> {
+    const { data, error } = await this.db
+      .from('raffle_participants')
+      .update({
+        status: 'active',
+        disqualify_reason_code: null,
+        status_reason: null,
+        disqualified_at: null,
+      })
+      .eq('campaign_id', campaignId)
+      .eq('user_id', userId)
+      .select('*')
+      .maybeSingle<ParticipantRecord>()
+
+    if (error) throw new Error(`Failed to restore participant: ${error.message}`)
+    return data ?? null
   }
 
   async hasCountedVisit(
@@ -254,7 +347,7 @@ export class SupabaseRaffleStore implements RaffleStore {
     userId: string
     idempotencyKey: string | null
     sectorIndex: number
-    tickets: number
+    points: number
     spinDeadlineAt: string
     isAuto: boolean
     now: Date
@@ -264,7 +357,7 @@ export class SupabaseRaffleStore implements RaffleStore {
       p_user_id: args.userId,
       p_idempotency_key: args.idempotencyKey,
       p_sector_index: args.sectorIndex,
-      p_tickets: args.tickets,
+      p_points: args.points,
       p_spin_deadline_at: args.spinDeadlineAt,
       p_is_auto: args.isAuto,
     })
@@ -279,8 +372,8 @@ export class SupabaseRaffleStore implements RaffleStore {
       idempotent?: boolean
       spin_id?: string
       sector_index?: number
-      tickets_won?: number
-      tickets_total?: number
+      points_won?: number
+      points_total?: number
       spins_available?: number
     }
 
@@ -297,8 +390,8 @@ export class SupabaseRaffleStore implements RaffleStore {
       idempotent: Boolean(res.idempotent),
       spinId: res.spin_id!,
       sectorIndex: res.sector_index!,
-      ticketsWon: res.tickets_won!,
-      ticketsTotal: res.tickets_total!,
+      pointsWon: res.points_won!,
+      pointsTotal: res.points_total!,
       spinsAvailable: res.spins_available!,
     }
   }
@@ -454,7 +547,8 @@ export class SupabaseRaffleStore implements RaffleStore {
         .select('user_id')
         .eq('campaign_id', campaignId)
         .eq('status', 'active')
-        .not('rules_accepted_at', 'is', null),
+        .not('rules_accepted_at', 'is', null)
+        .not('age_confirmed_at', 'is', null),
       this.db
         .from('raffle_spins')
         .select('user_id')

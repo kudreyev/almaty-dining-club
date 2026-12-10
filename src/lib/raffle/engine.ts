@@ -2,9 +2,11 @@ import type { RaffleCampaign } from './config'
 import { computeVenueDay } from './venue-day'
 import { pickWheelSector } from './wheel'
 import { normalizePhoneDigits } from './format'
+import { encryptIin, validateKazakhstanIin } from './iin'
+import type { DisqualifyReasonCode } from './reasons'
 
 /**
- * Типы записей, которыми оперирует движок розыгрыша.
+ * Типы записей, которыми оперирует движок акции.
  * Реализован поверх абстрактного RaffleStore, чтобы 100% правил (раздел 6 и 14)
  * покрывались детерминированными юнит/интеграционными тестами и работали с Supabase.
  */
@@ -13,6 +15,7 @@ export type UserEligibilityProfile = {
   id: string
   phone: string | null
   role: string | null
+  is_finance?: boolean | null
   user_kind: string | null
   display_name: string | null
   referral_code: string | null
@@ -25,9 +28,16 @@ export type ParticipantRecord = {
   user_id: string
   participant_number: number
   first_action_at: string
+  rules_version: string | null
   rules_accepted_at: string | null
+  age_confirmed_at: string | null
+  publicity_consent: boolean
+  publicity_consent_at: string | null
+  rules_notice_seen_version: string | null
   status: 'active' | 'disqualified'
+  disqualify_reason_code: DisqualifyReasonCode | null
   status_reason: string | null
+  disqualified_at: string | null
 }
 
 export type VisitRecord = {
@@ -90,7 +100,7 @@ export type SpinRecord = {
   granted_at: string
   status: 'available' | 'spun' | 'revoked'
   sector_index: number | null
-  tickets: number | null
+  points: number | null
   spun_at: string | null
   is_auto: boolean
   idempotency_key: string | null
@@ -124,8 +134,8 @@ export type SpinExecutionOutcome =
       idempotent: boolean
       spinId: string
       sectorIndex: number
-      ticketsWon: number
-      ticketsTotal: number
+      pointsWon: number
+      pointsTotal: number
       spinsAvailable: number
     }
   | {
@@ -135,7 +145,28 @@ export type SpinExecutionOutcome =
 
 export type ReviewSubmitOutcome =
   | { ok: true; reviewId: string; rewarded: true; spinsAwarded: number }
-  | { ok: false; reason: 'no_visit' | 'too_short' | 'no_photos' | 'already_rewarded' | 'deadline_passed' | 'ineligible' | 'invalid_rating' }
+  | {
+      ok: false
+      reason:
+        | 'no_visit'
+        | 'too_short'
+        | 'no_photos'
+        | 'already_rewarded'
+        | 'deadline_passed'
+        | 'ineligible'
+        | 'invalid_rating'
+    }
+
+export type AcceptConsentsInput = {
+  campaignId: string
+  userId: string
+  acceptedAt: string
+  rulesVersion: string
+  ageConfirmed: boolean
+  rulesAccepted: boolean
+  publicityConsent: boolean
+  displayName?: string | null
+}
 
 export interface RaffleStore {
   findActiveCampaignsForVenue(restaurantId: string, at: Date): Promise<RaffleCampaign[]>
@@ -149,12 +180,27 @@ export interface RaffleStore {
     userId: string,
     firstActionAt: string,
   ): Promise<ParticipantRecord>
-  acceptRules(
+  acceptRules(input: AcceptConsentsInput): Promise<ParticipantRecord>
+  setPublicityConsent(
     campaignId: string,
     userId: string,
-    acceptedAt: string,
-    displayName?: string | null,
-  ): Promise<ParticipantRecord>
+    consent: boolean,
+    at: string,
+  ): Promise<ParticipantRecord | null>
+  markRulesNoticeSeen(
+    campaignId: string,
+    userId: string,
+    rulesVersion: string,
+  ): Promise<void>
+  disqualifyParticipant(args: {
+    campaignId: string
+    userId: string
+    reasonCode: DisqualifyReasonCode
+    comment: string | null
+    at: string
+  }): Promise<ParticipantRecord | null>
+  restoreParticipant(campaignId: string, userId: string): Promise<ParticipantRecord | null>
+
   hasCountedVisit(
     campaignId: string,
     userId: string,
@@ -190,7 +236,7 @@ export interface RaffleStore {
     userId: string
     idempotencyKey: string | null
     sectorIndex: number
-    tickets: number
+    points: number
     spinDeadlineAt: string
     isAuto: boolean
     now: Date
@@ -198,13 +244,16 @@ export interface RaffleStore {
 
   getReferralByReferee(campaignId: string, refereeUserId: string): Promise<ReferralRecord | null>
   getReferralByQualifyingVisit(visitId: string): Promise<ReferralRecord | null>
-  insertReferral(
-    referral: Omit<ReferralRecord, 'id'>,
-  ): Promise<ReferralRecord>
+  insertReferral(referral: Omit<ReferralRecord, 'id'>): Promise<ReferralRecord>
   countRewardedReferrals(campaignId: string, referrerUserId: string): Promise<number>
   updateReferral(
     referralId: string,
-    patch: Partial<Pick<ReferralRecord, 'status' | 'qualified_at' | 'qualifying_visit_id' | 'referrer_rewarded' | 'reject_reason'>>,
+    patch: Partial<
+      Pick<
+        ReferralRecord,
+        'status' | 'qualified_at' | 'qualifying_visit_id' | 'referrer_rewarded' | 'reject_reason'
+      >
+    >,
   ): Promise<void>
 
   hasActiveReviewReward(
@@ -212,7 +261,9 @@ export interface RaffleStore {
     userId: string,
     restaurantId: string,
   ): Promise<boolean>
-  insertReview(review: Omit<ReviewRecord, 'id' | 'created_at' | 'moderation_reason'>): Promise<ReviewRecord>
+  insertReview(
+    review: Omit<ReviewRecord, 'id' | 'created_at' | 'moderation_reason'>,
+  ): Promise<ReviewRecord>
   getReviewById(reviewId: string): Promise<ReviewRecord | null>
   updateReviewModeration(
     reviewId: string,
@@ -227,7 +278,9 @@ export interface RaffleStore {
   getReviewRewardByReviewId(reviewId: string): Promise<ReviewRewardRecord | null>
   revokeReviewReward(rewardId: string, at: string): Promise<void>
 
-  listAutoSpinCandidates(campaignId: string): Promise<Array<{ userId: string; availableCount: number }>>
+  listAutoSpinCandidates(
+    campaignId: string,
+  ): Promise<Array<{ userId: string; availableCount: number }>>
   setCampaignStatus(campaignId: string, status: RaffleCampaign['status']): Promise<void>
 
   upsertFlag(args: {
@@ -255,6 +308,10 @@ export interface RaffleStore {
   ): Promise<number>
 }
 
+export function hasMandatoryConsents(participant: ParticipantRecord | null | undefined): boolean {
+  return Boolean(participant?.rules_accepted_at && participant?.age_confirmed_at)
+}
+
 export async function isUserIneligibleForCampaign(
   store: RaffleStore,
   campaignId: string,
@@ -262,7 +319,7 @@ export async function isUserIneligibleForCampaign(
 ): Promise<boolean> {
   if (!user) return true
   if (!user.phone || !user.phone.trim()) return true
-  if (user.role === 'admin') return true
+  if (user.role === 'admin' || user.role === 'finance' || user.is_finance) return true
   if (user.user_kind && user.user_kind !== 'customer') return true
 
   const phoneDigits = normalizePhoneDigits(user.phone)
@@ -294,7 +351,6 @@ export async function processQrVisitConfirmation(
   const campaigns = await store.findActiveCampaignsForVenue(args.restaurantId, args.confirmedAt)
   if (campaigns.length === 0) return null
 
-  // Берём самую актуальную активную кампанию (обычно одна).
   const campaign = campaigns[0]
   const startsAt = new Date(campaign.starts_at)
   const endsAt = new Date(campaign.ends_at)
@@ -377,7 +433,6 @@ export async function processQrVisitConfirmation(
     status: 'counted',
   })
 
-  // Гонка двух одновременных подтверждений — сработал уникальный индекс.
   if (insertResult.conflict) {
     await store.insertVisit({
       campaign_id: campaign.id,
@@ -415,7 +470,6 @@ export async function processQrVisitConfirmation(
 
   const referralQualified = await maybeQualifyReferral(store, campaign, args.userId, visit)
 
-  // P1: автоматические флаги подозрительной активности (best-effort)
   if (args.staffUserId) {
     await checkStaffVisitFlags(store, campaign, args.staffUserId, args.userId, args.confirmedAt)
   }
@@ -487,7 +541,6 @@ export async function registerCampaignReferral(
     return { status: 'ignored', reason: 'outside_campaign_dates' }
   }
 
-  // Пригласить можно только нового пользователя.
   if (!args.isNewUser) {
     return { status: 'rejected', reason: 'existing_user' }
   }
@@ -511,11 +564,7 @@ export async function registerCampaignReferral(
     rejectReason = 'excluded_phone'
   } else if (await isUserIneligibleForCampaign(store, campaign.id, referrer)) {
     rejectReason = 'referrer_ineligible'
-  } else if (
-    args.deviceId &&
-    referrer.device_id &&
-    args.deviceId === referrer.device_id
-  ) {
+  } else if (args.deviceId && referrer.device_id && args.deviceId === referrer.device_id) {
     rejectReason = 'same_device'
   }
 
@@ -532,7 +581,6 @@ export async function registerCampaignReferral(
     device_id: args.deviceId ?? null,
   })
 
-  // P1: флаг на 3+ приглашённых с одного устройства у одного пригласившего
   if (!rejectReason && args.deviceId) {
     const sameDeviceCount = await store.countReferralsByDeviceForReferrer(
       campaign.id,
@@ -588,7 +636,6 @@ export async function maybeQualifyReferral(
     referrer_rewarded: canRewardReferrer,
   })
 
-  // Друг всегда получает свой прокрут (даже если у пригласившего лимит исчерпан).
   if (spins > 0) {
     await store.grantSpins({
       campaignId: campaign.id,
@@ -754,7 +801,7 @@ export async function revokeReviewAndReward(
 
 /**
  * 6.6 Аннулирование визита админом:
- * - прокруты за визит отзываются (включая уже прокрученные — их билетики перестают учитываться);
+ * - прокруты за визит отзываются (включая уже прокрученные — их баллы перестают учитываться);
  * - если этим визитом друг квалифицировал приглашение, реферальные прокруты отзываются у обоих,
  *   а приглашение возвращается в pending и может квалифицироваться следующим визитом.
  */
@@ -827,7 +874,7 @@ export async function performCampaignSpin(
     userId: args.userId,
     idempotencyKey: args.idempotencyKey,
     sectorIndex: outcome.sectorIndex,
-    tickets: outcome.tickets,
+    points: outcome.points,
     spinDeadlineAt: args.campaign.spin_deadline_at,
     isAuto: Boolean(args.isAuto),
     now: args.now,
@@ -836,7 +883,7 @@ export async function performCampaignSpin(
 
 /**
  * 9.4 Задача в spin_deadline_at:
- * прокрутить все оставшиеся прокруты участников с принятыми правилами (is_auto = true)
+ * прокрутить все оставшиеся прокруты участников с обоими обязательными согласиями (is_auto = true)
  * и перевести кампанию в статус closed.
  */
 export async function closeCampaignAndAutoSpin(
@@ -872,4 +919,92 @@ export async function closeCampaignAndAutoSpin(
 
   await store.setCampaignStatus(campaign.id, 'closed')
   return { autoSpinsDone, usersAffected }
+}
+
+export type WinnerClaimInput = {
+  fullName: string
+  iin: string
+  minAge: number
+  now: Date
+  encryptionKey?: string
+}
+
+export type WinnerClaimEvaluation =
+  | {
+      outcome: 'accepted'
+      fullName: string
+      iinEncrypted: string
+      birthDate: string
+      ageYears: number
+    }
+  | {
+      outcome: 'underage'
+      birthDate: string
+      ageYears: number
+    }
+  | {
+      outcome: 'invalid'
+      reason: 'invalid_name' | 'invalid_iin'
+      details: string
+    }
+
+/**
+ * Чистая проверка формы «Получить приз» (ФИО + ИИН):
+ * - проверяет формат и контрольный разряд ИИН РК;
+ * - определяет возраст по дате рождения из ИИН;
+ * - если возраст < min_age → возвращает outcome = 'underage' (для автоснятия и замены по 9.6);
+ * - иначе шифрует ИИН (AES-256-GCM) для сохранения в БД.
+ */
+export function evaluateWinnerClaim(input: WinnerClaimInput): WinnerClaimEvaluation {
+  const fullName = input.fullName.trim().replace(/\s+/g, ' ')
+  if (fullName.length < 4 || !fullName.includes(' ')) {
+    return {
+      outcome: 'invalid',
+      reason: 'invalid_name',
+      details: 'Укажите полностью фамилию и имя (и отчество, если есть).',
+    }
+  }
+
+  const iinRes = validateKazakhstanIin(input.iin, input.now)
+  if (!iinRes.valid) {
+    return {
+      outcome: 'invalid',
+      reason: 'invalid_iin',
+      details:
+        iinRes.reason === 'invalid_format'
+          ? 'ИИН должен состоять из 12 цифр.'
+          : 'Проверьте корректность ИИН (неверный контрольный разряд или дата рождения).',
+    }
+  }
+
+  if (iinRes.ageYears < input.minAge) {
+    return {
+      outcome: 'underage',
+      birthDate: iinRes.birthDate,
+      ageYears: iinRes.ageYears,
+    }
+  }
+
+  const iinEncrypted = encryptIin(iinRes.iin, input.encryptionKey)
+  return {
+    outcome: 'accepted',
+    fullName,
+    iinEncrypted,
+    birthDate: iinRes.birthDate,
+    ageYears: iinRes.ageYears,
+  }
+}
+
+export function isWinnerClaimExpired(
+  winner: {
+    status: string
+    claim_submitted_at: string | null
+    claim_deadline_at: string | null
+  },
+  now: Date,
+): boolean {
+  if (winner.status !== 'pending_verification') return false
+  if (winner.claim_submitted_at) return false
+  if (!winner.claim_deadline_at) return false
+  return now.getTime() > new Date(winner.claim_deadline_at).getTime()
 }

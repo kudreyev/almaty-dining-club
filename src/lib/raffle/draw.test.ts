@@ -9,10 +9,12 @@ import {
   type SnapshotEntry,
 } from './draw'
 
-function makeEntry(overrides: Partial<SnapshotEntry> & { participantId: string; participantNumber: number }): SnapshotEntry {
+function makeEntry(
+  overrides: Partial<SnapshotEntry> & { participantId: string; participantNumber: number },
+): SnapshotEntry {
   return {
     userId: `user-${overrides.participantNumber}`,
-    tickets: 10,
+    points: 10,
     reachedAt: '2026-12-15T10:00:00.000Z',
     firstActionAt: '2026-12-10T10:00:00.000Z',
     ...overrides,
@@ -20,39 +22,39 @@ function makeEntry(overrides: Partial<SnapshotEntry> & { participantId: string; 
 }
 
 describe('leaderboard sorting and deterministic draw', () => {
-  it('sorts by tickets DESC, reachedAt ASC, firstActionAt ASC, participantId ASC', () => {
+  it('sorts by points DESC, reachedAt ASC, firstActionAt ASC, participantId ASC', () => {
     const entries: SnapshotEntry[] = [
       makeEntry({
         participantId: 'p-3',
         participantNumber: 3,
-        tickets: 20,
+        points: 20,
         reachedAt: '2026-12-15T12:00:00.000Z',
         firstActionAt: '2026-12-10T09:00:00.000Z',
       }),
       makeEntry({
         participantId: 'p-1',
         participantNumber: 1,
-        tickets: 20,
+        points: 20,
         reachedAt: '2026-12-15T11:00:00.000Z',
         firstActionAt: '2026-12-10T10:00:00.000Z',
       }),
       makeEntry({
         participantId: 'p-2',
         participantNumber: 2,
-        tickets: 20,
+        points: 20,
         reachedAt: '2026-12-15T11:00:00.000Z',
         firstActionAt: '2026-12-10T08:00:00.000Z',
       }),
       makeEntry({
         participantId: 'p-4',
         participantNumber: 4,
-        tickets: 25,
+        points: 25,
         reachedAt: '2026-12-16T10:00:00.000Z',
       }),
       makeEntry({
         participantId: 'p-zero',
         participantNumber: 5,
-        tickets: 0,
+        points: 0,
       }),
     ]
 
@@ -66,12 +68,13 @@ describe('leaderboard sorting and deterministic draw', () => {
       makeEntry({
         participantId: `p-${String(idx + 1).padStart(2, '0')}`,
         participantNumber: idx + 1,
-        tickets: (idx + 1) * 3,
+        points: (idx + 1) * 3,
         reachedAt: `2026-12-15T10:${String(idx).padStart(2, '0')}:00.000Z`,
       }),
     )
 
     const { csv, hash } = buildSnapshotCsv(snapshot)
+    expect(csv.startsWith('participant_id,points,reached_at,first_action_at\n')).toBe(true)
     expect(hash).toBe(hashSnapshotCsv(csv))
 
     const runA = runDeterministicDraw({
@@ -92,7 +95,6 @@ describe('leaderboard sorting and deterministic draw', () => {
     expect(runA.randomWinners).toHaveLength(5)
     expect(runA.lastDrawIndex).toBe(5)
 
-    // Никто не получает больше одного приза, и главный победитель не попадает в случайные
     const allWinnerIds = [
       ...runA.topWinners.map((w) => w.participantId),
       ...runA.randomWinners.map((w) => w.entry.participantId),
@@ -106,7 +108,7 @@ describe('leaderboard sorting and deterministic draw', () => {
       makeEntry({
         participantId: `p-${String(idx + 1).padStart(2, '0')}`,
         participantNumber: idx + 1,
-        tickets: (idx + 1) * 2,
+        points: (idx + 1) * 2,
       }),
     )
 
@@ -122,7 +124,6 @@ describe('leaderboard sorting and deterministic draw', () => {
       ...initial.randomWinners.map((w) => w.entry.participantId),
     ])
 
-    // Замена случайного победителя продолжает с i + 1 = 6
     const replacementRandom = pickReplacementRandomWinner({
       snapshot,
       seed: 'live-seed-777',
@@ -133,7 +134,6 @@ describe('leaderboard sorting and deterministic draw', () => {
     expect(replacementRandom!.drawIndex).toBe(6)
     expect(usedIds.has(replacementRandom!.entry.participantId)).toBe(false)
 
-    // Повторный вызов детерминирован
     const replacementRandomAgain = pickReplacementRandomWinner({
       snapshot,
       seed: 'live-seed-777',
@@ -142,7 +142,6 @@ describe('leaderboard sorting and deterministic draw', () => {
     })
     expect(replacementRandomAgain).toEqual(replacementRandom)
 
-    // Замена главного приза — следующий по рейтингу, кто ещё не выиграл
     usedIds.add(replacementRandom!.entry.participantId)
     const replacementTop = pickReplacementTopWinner({
       snapshot,

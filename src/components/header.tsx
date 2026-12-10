@@ -50,7 +50,7 @@ export async function Header() {
     ? [
         { href: '/admin/dashboard', label: 'Дашборд' },
         { href: '/admin/events', label: 'Фестивали' },
-        { href: '/admin/raffle', label: 'Розыгрыш' },
+        { href: '/admin/raffle', label: 'Акция' },
         { href: '/admin/restaurants', label: 'Заведения' },
         { href: '/admin/offers', label: 'Офферы' },
         { href: '/admin/users', label: 'Пользователи' },

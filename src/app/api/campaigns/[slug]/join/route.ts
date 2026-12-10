@@ -23,30 +23,66 @@ export async function POST(
     )
   }
 
-  let displayName: string | null = null
+  let body: {
+    display_name?: unknown
+    age_confirmed?: unknown
+    rules_accepted?: unknown
+    publicity_consent?: unknown
+  } = {}
   try {
-    const body = (await req.json()) as { display_name?: unknown }
-    if (typeof body?.display_name === 'string' && body.display_name.trim()) {
-      displayName = body.display_name.trim().slice(0, 60)
-    }
+    body = (await req.json()) as typeof body
   } catch {
-    // пустое тело допустимо
+    return NextResponse.json({ error: 'Некорректные данные формы.' }, { status: 400 })
   }
+
+  const ageConfirmed = body.age_confirmed === true
+  const rulesAccepted = body.rules_accepted === true
+  const publicityConsent = body.publicity_consent === true
+
+  if (!ageConfirmed || !rulesAccepted) {
+    return NextResponse.json(
+      {
+        error: `Чтобы участвовать, подтвердите возраст (${campaign.config.min_age}+) и примите правила акции.`,
+        reason: 'mandatory_consents_required',
+      },
+      { status: 400 },
+    )
+  }
+
+  const displayName =
+    typeof body.display_name === 'string' && body.display_name.trim()
+      ? body.display_name.trim().slice(0, 60)
+      : null
 
   const store = new SupabaseRaffleStore()
   const profile = await store.getUserProfile(access.user.id)
   if (await isUserIneligibleForCampaign(store, campaign.id, profile)) {
     return NextResponse.json(
-      { error: 'Этот аккаунт не участвует в розыгрыше.' },
+      { error: 'Этот аккаунт не участвует в акции.' },
       { status: 403 },
     )
   }
 
-  await store.acceptRules(campaign.id, access.user.id, new Date().toISOString(), displayName)
+  await store.acceptRules({
+    campaignId: campaign.id,
+    userId: access.user.id,
+    acceptedAt: new Date().toISOString(),
+    rulesVersion: campaign.config.rules_version,
+    ageConfirmed,
+    rulesAccepted,
+    publicityConsent,
+    displayName,
+  })
+
   await logAnalyticsEvent({
     event_name: 'campaign_join',
     user_id: access.user.id,
-    meta: { campaign_id: campaign.id, campaign_slug: campaign.slug },
+    meta: {
+      campaign_id: campaign.id,
+      campaign_slug: campaign.slug,
+      rules_version: campaign.config.rules_version,
+      publicity_consent: publicityConsent,
+    },
   })
 
   const summary = await getGuestCampaignSummary(campaign, access.user.id)

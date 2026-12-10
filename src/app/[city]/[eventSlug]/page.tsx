@@ -278,15 +278,15 @@ export default async function FestivalPage({ params }: PageProps) {
         >
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
-              Розыгрыш КудаФеста
+              Акция КудаКлаба на КудаФесте
             </p>
             <p className="mt-0.5 text-base font-semibold">{raffleCampaign.title}</p>
             <p className="mt-0.5 text-xs text-white/85">
-              Показывайте QR при заказе, крутите колесо и выигрывайте призы
+              Показывайте QR при заказе, крутите колесо и набирайте баллы
             </p>
           </div>
           <span className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#DC4F40]">
-            {raffleCampaign.status === 'drawn' ? 'Итоги →' : 'Крутить колесо →'}
+            {raffleCampaign.status === 'drawn' ? 'Итоги акции →' : 'Крутить колесо →'}
           </span>
         </Link>
       ) : null}

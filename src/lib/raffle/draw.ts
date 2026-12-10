@@ -6,7 +6,8 @@ export type SnapshotEntry = {
   userId: string
   participantNumber: number
   displayName?: string | null
-  tickets: number
+  publicityConsent?: boolean
+  points: number
   /** Время последнего засчитанного (status = spun) прокрута. */
   reachedAt: string
   firstActionAt: string
@@ -43,15 +44,15 @@ function compareParticipantIdAsc(a: SnapshotEntry, b: SnapshotEntry): number {
 
 /**
  * Сортировка рейтинга по спецификации (раздел 6.5 и 9.5):
- * 1) tickets по убыванию
+ * 1) points по убыванию
  * 2) reached_at по возрастанию
  * 3) first_action_at по возрастанию
  * 4) participant_id по возрастанию
  */
 export function sortLeaderboardEntries(entries: readonly SnapshotEntry[]): RankedEntry[] {
-  const filtered = entries.filter((e) => e.tickets > 0)
+  const filtered = entries.filter((e) => e.points > 0)
   const sorted = [...filtered].sort((a, b) => {
-    if (b.tickets !== a.tickets) return b.tickets - a.tickets
+    if (b.points !== a.points) return b.points - a.points
     const byReached = compareIsoAsc(a.reachedAt, b.reachedAt)
     if (byReached !== 0) return byReached
     const byFirst = compareIsoAsc(a.firstActionAt, b.firstActionAt)
@@ -62,8 +63,8 @@ export function sortLeaderboardEntries(entries: readonly SnapshotEntry[]): Ranke
 }
 
 /**
- * Снапшот участников (status = active, tickets > 0) по возрастанию participant_id.
- * Формат CSV: participant_id,tickets,reached_at,first_action_at
+ * Снапшот участников (status = active, points > 0) по возрастанию participant_id.
+ * Формат CSV: participant_id,points,reached_at,first_action_at
  */
 export function buildSnapshotCsv(entries: readonly SnapshotEntry[]): {
   ordered: SnapshotEntry[]
@@ -71,14 +72,14 @@ export function buildSnapshotCsv(entries: readonly SnapshotEntry[]): {
   hash: string
 } {
   const ordered = entries
-    .filter((e) => e.tickets > 0)
+    .filter((e) => e.points > 0)
     .sort((a, b) => a.participantId.localeCompare(b.participantId))
 
   const lines = [
-    'participant_id,tickets,reached_at,first_action_at',
+    'participant_id,points,reached_at,first_action_at',
     ...ordered.map(
       (e) =>
-        `${e.participantId},${e.tickets},${new Date(e.reachedAt).toISOString()},${new Date(e.firstActionAt).toISOString()}`,
+        `${e.participantId},${e.points},${new Date(e.reachedAt).toISOString()},${new Date(e.firstActionAt).toISOString()}`,
     ),
   ]
   const csv = `${lines.join('\n')}\n`
@@ -92,7 +93,7 @@ export function hashSnapshotCsv(csv: string): string {
 
 export function parseSnapshotCsv(csv: string): Array<{
   participantId: string
-  tickets: number
+  points: number
   reachedAt: string
   firstActionAt: string
 }> {
@@ -102,10 +103,10 @@ export function parseSnapshotCsv(csv: string): Array<{
     .filter(Boolean)
   if (lines.length <= 1) return []
   return lines.slice(1).map((line) => {
-    const [participantId, ticketsRaw, reachedAt, firstActionAt] = line.split(',')
+    const [participantId, pointsRaw, reachedAt, firstActionAt] = line.split(',')
     return {
       participantId,
-      tickets: Number.parseInt(ticketsRaw, 10),
+      points: Number.parseInt(pointsRaw, 10),
       reachedAt,
       firstActionAt,
     }
@@ -122,7 +123,7 @@ export function pickSingleWeightedWinner(
   drawIndex: number,
 ): SnapshotEntry | null {
   if (pool.length === 0) return null
-  const total = pool.reduce((sum, p) => sum + p.tickets, 0)
+  const total = pool.reduce((sum, p) => sum + p.points, 0)
   if (total <= 0) return null
 
   const digestHex = createHash('sha256').update(`${seed}:${drawIndex}`, 'utf8').digest('hex')
@@ -130,14 +131,14 @@ export function pickSingleWeightedWinner(
 
   let acc = 0
   for (const p of pool) {
-    acc += p.tickets
+    acc += p.points
     if (r < acc) return p
   }
   return pool[pool.length - 1]
 }
 
 /**
- * Полный детерминированный розыгрыш по замороженному снапшоту и сиду:
+ * Полный детерминированный розыгрыш призов по замороженному снапшоту и сиду:
  * 1) Главные призы — первые topWinnersCount по рейтингу.
  * 2) Случайные призы — выбор без возвращения из остальных (порядок пула по participantId).
  */
@@ -150,7 +151,7 @@ export function runDeterministicDraw(args: {
 }): DrawExecutionResult {
   const excluded = args.excludedParticipantIds ?? new Set<string>()
   const eligible = args.snapshot.filter(
-    (e) => e.tickets > 0 && !excluded.has(e.participantId),
+    (e) => e.points > 0 && !excluded.has(e.participantId),
   )
 
   const ranked = sortLeaderboardEntries(eligible)
@@ -203,7 +204,7 @@ export function pickReplacementRandomWinner(args: {
   alreadyWinnerOrDisqualifiedIds: ReadonlySet<string>
 }): RandomWinnerPick | null {
   const pool = args.snapshot
-    .filter((p) => p.tickets > 0 && !args.alreadyWinnerOrDisqualifiedIds.has(p.participantId))
+    .filter((p) => p.points > 0 && !args.alreadyWinnerOrDisqualifiedIds.has(p.participantId))
     .sort((a, b) => a.participantId.localeCompare(b.participantId))
 
   if (pool.length === 0) return null

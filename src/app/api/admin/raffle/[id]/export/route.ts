@@ -1,22 +1,12 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { assertAdminApi, assertFinanceApi } from '@/lib/admin'
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
-import { getCampaignById, loadCampaignRankedEntries } from '@/lib/raffle/service'
+import {
+  buildAccountingCsvForFinance,
+  getCampaignById,
+  loadCampaignRankedEntries,
+} from '@/lib/raffle/service'
 import { maskParticipantName } from '@/lib/raffle/format'
-
-async function ensureAdmin() {
-  const supabase = await createSupabaseServerClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return false
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .maybeSingle<{ role: string | null }>()
-  return profile?.role === 'admin'
-}
 
 function csvEscape(v: unknown): string {
   const s = v == null ? '' : String(v)
@@ -38,18 +28,40 @@ export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  if (!(await ensureAdmin())) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const { id } = await context.params
+  const url = new URL(req.url)
+  const kind = url.searchParams.get('kind') ?? 'participants'
+
+  // Бухгалтерский CSV с расшифрованным ИИН — строго только роль finance!
+  if (kind === 'accounting') {
+    const fin = await assertFinanceApi()
+    if (!fin.ok) return fin.response
+
+    const campaign = await getCampaignById(id)
+    if (!campaign) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+    const { csv } = await buildAccountingCsvForFinance({
+      campaignId: campaign.id,
+      actorUserId: fin.user.id,
+    })
+
+    return new NextResponse(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-accounting.csv"`,
+        'Cache-Control': 'no-store',
+      },
+    })
   }
 
-  const { id } = await context.params
+  const auth = await assertAdminApi()
+  if (!auth.ok) return auth.response
+
   const campaign = await getCampaignById(id)
   if (!campaign) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
-  const url = new URL(req.url)
-  const kind = url.searchParams.get('kind') ?? 'participants'
   const admin = createSupabaseAdminClient()
 
   if (kind === 'snapshot') {
@@ -64,7 +76,7 @@ export async function GET(
     return new NextResponse(draw.snapshot_csv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="raffle-${campaign.slug}-snapshot.csv"`,
+        'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-snapshot.csv"`,
         'X-Snapshot-Sha256': draw.snapshot_hash,
       },
     })
@@ -73,13 +85,21 @@ export async function GET(
   if (kind === 'leaderboard') {
     const ranked = await loadCampaignRankedEntries(campaign.id)
     const csv = toCsv(
-      ['rank', 'participant_id', 'participant_number', 'display_name', 'tickets', 'reached_at', 'first_action_at'],
+      [
+        'rank',
+        'participant_id',
+        'participant_number',
+        'display_name',
+        'points',
+        'reached_at',
+        'first_action_at',
+      ],
       ranked.map((r) => [
         r.rank,
         r.participantId,
         r.participantNumber,
-        maskParticipantName(r.displayName, r.participantNumber),
-        r.tickets,
+        maskParticipantName(r.displayName, r.participantNumber, r.publicityConsent),
+        r.points,
         r.reachedAt,
         r.firstActionAt,
       ]),
@@ -87,7 +107,7 @@ export async function GET(
     return new NextResponse(csv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="raffle-${campaign.slug}-leaderboard.csv"`,
+        'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-leaderboard.csv"`,
       },
     })
   }
@@ -141,7 +161,7 @@ export async function GET(
     return new NextResponse(csv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="raffle-${campaign.slug}-visits.csv"`,
+        'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-visits.csv"`,
       },
     })
   }
@@ -151,32 +171,36 @@ export async function GET(
     admin
       .from('raffle_participants')
       .select(
-        'id, user_id, participant_number, first_action_at, rules_accepted_at, status, status_reason, profiles(phone, display_name)',
+        'id, user_id, participant_number, first_action_at, rules_version, rules_accepted_at, age_confirmed_at, publicity_consent, status, disqualify_reason_code, status_reason, profiles(phone, display_name)',
       )
       .eq('campaign_id', campaign.id)
       .order('participant_number', { ascending: true })
       .limit(50_000),
     admin
       .from('raffle_spins')
-      .select('user_id, status, tickets')
+      .select('user_id, status, points')
       .eq('campaign_id', campaign.id)
       .limit(100_000),
   ])
 
-  const stats = new Map<string, { available: number; spun: number; tickets: number }>()
-  for (const s of (spins ?? []) as Array<{ user_id: string; status: string; tickets: number | null }>) {
-    const cur = stats.get(s.user_id) ?? { available: 0, spun: 0, tickets: 0 }
+  const stats = new Map<string, { available: number; spun: number; points: number }>()
+  for (const s of (spins ?? []) as Array<{
+    user_id: string
+    status: string
+    points: number | null
+  }>) {
+    const cur = stats.get(s.user_id) ?? { available: 0, spun: 0, points: 0 }
     if (s.status === 'available') cur.available += 1
     if (s.status === 'spun') {
       cur.spun += 1
-      cur.tickets += s.tickets ?? 0
+      cur.points += s.points ?? 0
     }
     stats.set(s.user_id, cur)
   }
 
   const rows = (participants ?? []).map((p: Record<string, unknown>) => {
     const prof = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles
-    const st = stats.get(String(p.user_id)) ?? { available: 0, spun: 0, tickets: 0 }
+    const st = stats.get(String(p.user_id)) ?? { available: 0, spun: 0, points: 0 }
     return [
       p.id,
       p.participant_number,
@@ -184,12 +208,16 @@ export async function GET(
       (prof as { phone?: string } | null)?.phone ?? '',
       (prof as { display_name?: string } | null)?.display_name ?? '',
       p.status,
+      p.disqualify_reason_code ?? '',
       p.status_reason ?? '',
+      p.rules_version ?? '',
       p.rules_accepted_at ?? '',
+      p.age_confirmed_at ?? '',
+      p.publicity_consent ? 'yes' : 'no',
       p.first_action_at,
       st.available,
       st.spun,
-      st.tickets,
+      st.points,
     ]
   })
 
@@ -201,12 +229,16 @@ export async function GET(
       'phone',
       'display_name',
       'status',
+      'disqualify_reason_code',
       'status_reason',
+      'rules_version',
       'rules_accepted_at',
+      'age_confirmed_at',
+      'publicity_consent',
       'first_action_at',
       'spins_available',
       'spins_used',
-      'tickets',
+      'points',
     ],
     rows,
   )
@@ -214,7 +246,7 @@ export async function GET(
   return new NextResponse(csv, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="raffle-${campaign.slug}-participants.csv"`,
+      'Content-Disposition': `attachment; filename="campaign-${campaign.slug}-participants.csv"`,
     },
   })
 }

@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getCampaignBySlug, loadPublicResults } from '@/lib/raffle/service'
-import { formatAlmatyDate, formatTicketsCount } from '@/lib/raffle/format'
+import { formatAlmatyDate, formatPointsCount } from '@/lib/raffle/format'
+import { CAMPAIGN_COPY } from '@/lib/raffle/copy'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -17,7 +18,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params
   const campaign = await getCampaignBySlug(slug)
   return {
-    title: campaign ? `Итоги: ${campaign.title} — KudaClub` : 'Итоги розыгрыша — KudaClub',
+    title: campaign
+      ? `${CAMPAIGN_COPY.resultsTitle}: ${campaign.title} — KudaClub`
+      : `${CAMPAIGN_COPY.resultsTitle} — KudaClub`,
   }
 }
 
@@ -40,13 +43,13 @@ export default async function RaffleResultsPage({ params }: PageProps) {
           href={`/raffle/${campaign.slug}`}
           className="text-sm font-medium text-neutral-500 hover:text-neutral-900"
         >
-          ← Назад к розыгрышу
+          ← Назад к акции
         </Link>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
-          Итоги: {campaign.title}
+          {CAMPAIGN_COPY.resultsTitle}: {campaign.title}
         </h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Эфир розыгрыша: {formatAlmatyDate(campaign.draw_at)}
+          Прямой эфир: {formatAlmatyDate(campaign.draw_at)}
         </p>
       </div>
 
@@ -60,7 +63,6 @@ export default async function RaffleResultsPage({ params }: PageProps) {
         </Card>
       ) : (
         <>
-          {/* Победители */}
           <Card padding="lg">
             <h2 className="text-lg font-semibold text-neutral-900">Победители</h2>
             {results.winners.length === 0 ? (
@@ -76,9 +78,10 @@ export default async function RaffleResultsPage({ params }: PageProps) {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge color={w.prize_type === 'top' ? 'accent' : 'dark'}>
-                          {w.prize_type === 'top'
-                            ? `Главный приз #${w.rank ?? 1}`
-                            : `Случайный приз (шаг i=${w.draw_index})`}
+                          {w.prize_name ||
+                            (w.prize_type === 'top'
+                              ? `Главный приз #${w.rank ?? 1}`
+                              : `Случайный приз (шаг i=${w.draw_index})`)}
                         </Badge>
                         <span className="font-semibold text-neutral-900">{w.display_name}</span>
                       </div>
@@ -87,7 +90,7 @@ export default async function RaffleResultsPage({ params }: PageProps) {
                       </p>
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums text-neutral-800">
-                      {formatTicketsCount(w.tickets)}
+                      {formatPointsCount(w.points)}
                     </span>
                   </li>
                 ))}
@@ -95,7 +98,6 @@ export default async function RaffleResultsPage({ params }: PageProps) {
             )}
           </Card>
 
-          {/* Проверка честности */}
           <Card padding="lg" className="space-y-4">
             <h2 className="text-lg font-semibold text-neutral-900">Проверка честности</h2>
 
@@ -125,19 +127,19 @@ export default async function RaffleResultsPage({ params }: PageProps) {
               </p>
               <ol className="mt-1.5 list-decimal space-y-1 pl-4">
                 <li>
-                  Снапшот содержит всех активных участников с билетиками &gt; 0 в формате{' '}
-                  <code>participant_id,tickets,reached_at,first_action_at</code>, отсортированных по
+                  Снапшот содержит всех активных участников с баллами &gt; 0 в формате{' '}
+                  <code>participant_id,points,reached_at,first_action_at</code>, отсортированных по
                   возрастанию <code>participant_id</code>.
                 </li>
                 <li>
                   Главный приз ({campaign.config.top_winners_count}) — лидер(ы) по{' '}
-                  <code>tickets DESC, reached_at ASC, first_action_at ASC, participant_id ASC</code>.
+                  <code>points DESC, reached_at ASC, first_action_at ASC, participant_id ASC</code>.
                 </li>
                 <li>
                   Случайные призы ({campaign.config.random_winners_count}) — выбор без возвращения
                   из остальных участников: на шаге <code>i = 1, 2, …</code> вычисляется{' '}
-                  <code>r = int(sha256(&quot;{'{seed}:{i}'}&quot;), 16) % sum(tickets)</code> и
-                  выбирается участник, в диапазон билетиков которого попал <code>r</code>.
+                  <code>r = int(sha256(&quot;{'{seed}:{i}'}&quot;), 16) % sum(points)</code> и
+                  выбирается участник, в диапазон баллов которого попал <code>r</code>.
                 </li>
                 <li>
                   При замене снятого случайного победителя последовательность продолжается с{' '}

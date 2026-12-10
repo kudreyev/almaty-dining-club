@@ -768,10 +768,14 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
           confirmedAt: new Date('2026-12-06T12:00:00+05:00'),
         })
         expect(visit?.status).toBe('counted')
-        expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(3)
+        expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(
+          camp.config.spins_first_visit + camp.config.referral_spins,
+        )
       }
 
-      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(5)
+      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(
+        camp.config.referral_max_rewarded * camp.config.referral_spins,
+      )
     })
 
     it('annulling qualifying visit revokes referral spins for both and returns referral to pending', async () => {
@@ -796,8 +800,10 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
         confirmedAt: new Date('2026-12-06T12:00:00+05:00'),
       })
       expect(v1 && v1.status === 'counted').toBe(true)
-      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(1)
-      expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(3)
+      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(camp.config.referral_spins)
+      expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(
+        camp.config.spins_first_visit + camp.config.referral_spins,
+      )
 
       const annulRes = await annulCampaignVisit(store, {
         visitId: v1!.status === 'counted' ? v1!.visitId : '',
@@ -815,8 +821,10 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
         redemptionId: 'red-v2',
         confirmedAt: new Date('2026-12-07T12:00:00+05:00'),
       })
-      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(1)
-      expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(3)
+      expect(store.getUserAvailableSpins(camp.id, referrer.id)).toBe(camp.config.referral_spins)
+      expect(store.getUserAvailableSpins(camp.id, friend.id)).toBe(
+        camp.config.spins_first_visit + camp.config.referral_spins,
+      )
     })
   })
 
@@ -934,7 +942,9 @@ describe('campaign engine — acceptance criteria (section 14)', () => {
         moderatorUserId: 'admin-1',
         now,
       })
-      expect(store.getUserPoints(camp.id, u.id)).toBe(pointsBeforeReject - 5)
+      expect(store.getUserPoints(camp.id, u.id)).toBe(
+        pointsBeforeReject - camp.config.review_spins * 5,
+      )
 
       const afterDeadline = new Date(new Date(camp.spin_deadline_at).getTime() + 60_000)
       expect(

@@ -1,5 +1,5 @@
 import type { RaffleCampaignConfig } from './config'
-import { formatAlmatyDate, formatAlmatyShortDate } from './format'
+import { formatAlmatyDate, formatAlmatyShortDate, formatSpinsCount } from './format'
 import { formatWheelOddsText } from './wheel'
 
 /**
@@ -62,9 +62,9 @@ export function buildCampaignRulesParagraphs(args: {
     title: CAMPAIGN_COPY.screenTitle,
     intro: `Участие бесплатное, ${config.min_age}+. Цена заказа не меняется. Прокруты и баллы нельзя купить, продать или передать.`,
     howToEarn: [
-      `Показывайте QR КудаКлаба при заказе в заведениях КудаФеста. Первый визит в заведение даёт ${config.spins_first_visit} прокрута, повторный — ${config.spins_repeat_visit}. В одном заведении засчитывается один визит в сутки; сутки считаются с ${dayHour}:00 до ${dayHour}:00.`,
-      `Пригласите друга по своей ссылке. Когда он зарегистрируется и придёт на КудаФест, вы оба получите по прокруту. Прокруты за приглашения дают максимум за ${config.referral_max_rewarded} друзей.`,
-      `Оставьте отзыв с фото о заведении, где вы были, и получите ${config.review_spins} прокрут. Один отзыв на заведение, оценка может быть любой.`,
+      `Показывайте QR КудаКлаба при заказе в заведениях КудаФеста. Первый визит в заведение даёт ${formatSpinsCount(config.spins_first_visit)}, повторный — ${formatSpinsCount(config.spins_repeat_visit)}. В одном заведении засчитывается один визит в сутки; сутки считаются с ${dayHour}:00 до ${dayHour}:00.`,
+      `Пригласите друга по своей ссылке. Когда он зарегистрируется и придёт на КудаФест, вы оба получите по ${formatSpinsCount(config.referral_spins)}. Прокруты за приглашения дают максимум за ${config.referral_max_rewarded} друзей.`,
+      `Оставьте отзыв с фото о заведении, где вы были, и получите ${formatSpinsCount(config.review_spins)}. Один отзыв на заведение, оценка может быть любой.`,
     ],
     wheelAndOdds: `Каждый прокрут колеса даёт от 1 до 5 баллов. Шансы: ${oddsText}.`,
     prizesBullets: [

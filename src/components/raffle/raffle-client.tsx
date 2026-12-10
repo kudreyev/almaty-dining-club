@@ -366,7 +366,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
 
   async function handleShareReferral() {
     const shareText =
-      'Участвуй в акции КудаКлаба на КудаФесте! Зарегистрируйся по моей ссылке и сходи на фест — получим по прокруту колеса:'
+      `Участвуй в акции КудаКлаба на КудаФесте! Зарегистрируйся по моей ссылке и сходи на фест — получим по ${formatSpinsCount(me.config.referral_spins)} колеса:`
     void sendEvent('referral_link_shared')
 
     if (typeof navigator !== 'undefined' && navigator.share) {

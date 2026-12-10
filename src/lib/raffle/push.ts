@@ -49,7 +49,7 @@ export async function pushReferralQualified(args: {
         args.referrerUserId,
         {
           title: 'Друг пришёл на КудаФест',
-          body: `${name} пришёл на КудаФест — вам обоим по прокруту`,
+          body: `${name} пришёл на КудаФест — вам обоим по ${formatSpinsCount(args.spins)}`,
           url: `/raffle/${args.campaignSlug}`,
           tag: `raffle-ref:${args.campaignSlug}`,
           campaign: `raffle_ref:${args.campaignSlug}`,

@@ -403,6 +403,67 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
     }
   }
 
+  async function compressReviewPhoto(file: File): Promise<File> {
+    if (typeof window === 'undefined' || !file.type.startsWith('image/')) return file
+    try {
+      const MAX_SIDE = 1600
+      let source: CanvasImageSource
+      let width = 0
+      let height = 0
+      let cleanup: (() => void) | null = null
+
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file)
+        source = bitmap
+        width = bitmap.width
+        height = bitmap.height
+        cleanup = () => bitmap.close()
+      } else {
+        const objectUrl = URL.createObjectURL(file)
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image()
+          el.onload = () => resolve(el)
+          el.onerror = () => reject(new Error('decode failed'))
+          el.src = objectUrl
+        })
+        source = img
+        width = img.naturalWidth
+        height = img.naturalHeight
+        cleanup = () => URL.revokeObjectURL(objectUrl)
+      }
+
+      try {
+        if (!width || !height) return file
+        const maxDim = Math.max(width, height)
+        const ratio = maxDim > MAX_SIDE ? MAX_SIDE / maxDim : 1
+        const targetW = Math.max(1, Math.round(width * ratio))
+        const targetH = Math.max(1, Math.round(height * ratio))
+
+        const canvas = document.createElement('canvas')
+        canvas.width = targetW
+        canvas.height = targetH
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return file
+        ctx.drawImage(source, 0, 0, targetW, targetH)
+
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85),
+        )
+        if (!blob || blob.size === 0) return file
+        // Если сжатый файл реально меньше или исходник > 1 МБ — отправляем сжатый JPEG
+        if (blob.size < file.size || file.size > 1024 * 1024) {
+          const baseName = file.name.replace(/\.[^.]+$/, '') || 'review-photo'
+          return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+        }
+        return file
+      } finally {
+        cleanup?.()
+      }
+    } catch {
+      return file
+    }
+  }
+
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files
     if (!files || files.length === 0) return
@@ -410,16 +471,26 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
     setReviewError(null)
     try {
       const uploaded: string[] = []
-      for (const file of Array.from(files).slice(0, 3 - photoUrls.length)) {
+      for (const rawFile of Array.from(files).slice(0, 3 - photoUrls.length)) {
+        const file = await compressReviewPhoto(rawFile)
         const fd = new FormData()
         fd.append('file', file)
         const res = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/reviews/photo`, {
           method: 'POST',
           body: fd,
         })
-        const data = (await res.json()) as { url?: string; error?: string }
+        let data: { url?: string; error?: string } = {}
+        try {
+          data = (await res.json()) as { url?: string; error?: string }
+        } catch {
+          // non-JSON response (e.g. 413 Payload Too Large)
+        }
         if (!res.ok || !data.url) {
-          setReviewError(data.error ?? 'Не удалось загрузить фото.')
+          setReviewError(
+            res.status === 413
+              ? 'Фото слишком большое. Попробуйте выбрать другое фото.'
+              : (data.error ?? 'Не удалось загрузить фото.'),
+          )
           continue
         }
         uploaded.push(data.url)

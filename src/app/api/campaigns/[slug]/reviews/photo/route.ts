@@ -5,7 +5,19 @@ import { logServerError } from '@/lib/safe-errors'
 
 const PHOTO_BUCKET = 'restaurant-photos'
 const MAX_FILE_BYTES = 8 * 1024 * 1024 // 8 MB
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+
+function resolveImageContentType(file: File): string {
+  const rawType = (file.type || '').toLowerCase().trim()
+  if (rawType === 'image/jpg') return 'image/jpeg'
+  if (rawType) return rawType
+  const name = (file.name || '').toLowerCase()
+  if (name.endsWith('.png')) return 'image/png'
+  if (name.endsWith('.webp')) return 'image/webp'
+  if (name.endsWith('.heic')) return 'image/heic'
+  if (name.endsWith('.heif')) return 'image/heif'
+  return 'image/jpeg'
+}
 
 export async function POST(
   req: Request,
@@ -25,9 +37,12 @@ export async function POST(
   if (file.size > MAX_FILE_BYTES) {
     return NextResponse.json({ error: 'Фото слишком большое (максимум 8 МБ).' }, { status: 400 })
   }
-  const contentType = file.type || 'image/jpeg'
+  const contentType = resolveImageContentType(file)
   if (!ALLOWED_TYPES.has(contentType)) {
-    return NextResponse.json({ error: 'Поддерживаются только изображения (JPEG, PNG, WebP).' }, { status: 400 })
+    return NextResponse.json(
+      { error: 'Поддерживаются только изображения (JPEG, PNG, WebP, HEIC).' },
+      { status: 400 },
+    )
   }
 
   const ext =
@@ -35,7 +50,11 @@ export async function POST(
       ? 'png'
       : contentType === 'image/webp'
         ? 'webp'
-        : 'jpg'
+        : contentType === 'image/heic'
+          ? 'heic'
+          : contentType === 'image/heif'
+            ? 'heif'
+            : 'jpg'
   const safeSlug = slug.replace(/[^a-z0-9-_]/gi, '') || 'raffle'
   const path = `reviews/${safeSlug}/${access.user.id}/${crypto.randomUUID()}.${ext}`
 

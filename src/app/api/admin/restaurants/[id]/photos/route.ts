@@ -84,7 +84,7 @@ async function ensurePhotoBucket(admin: ReturnType<typeof createSupabaseAdminCli
   const { error: createBucketError } = await admin.storage.createBucket(RESTAURANT_PHOTO_BUCKET, {
     public: true,
     fileSizeLimit: `${10 * 1024 * 1024}`,
-    allowedMimeTypes: ['image/webp'],
+    allowedMimeTypes: ['image/webp', 'image/jpeg', 'image/png', 'image/heic', 'image/heif'],
   })
 
   if (createBucketError) {

@@ -31,7 +31,12 @@ import {
   submitCampaignReview,
   type VisitConfirmationOutcome,
 } from './engine'
-import { formatSpinsCount, maskParticipantName, normalizePhoneDigits } from './format'
+import {
+  formatMaskedPhoneLast4,
+  formatSpinsCount,
+  maskParticipantName,
+  normalizePhoneDigits,
+} from './format'
 import {
   pushDeadlineReminder,
   pushDrawResults,
@@ -380,6 +385,35 @@ export async function getGuestCampaignSummary(campaign: RaffleCampaign, userId: 
     }
   }
 
+  const { data: referralRows } = await admin
+    .from('raffle_referrals')
+    .select('id, referee_user_id, status, referrer_rewarded, registered_at, qualified_at')
+    .eq('campaign_id', campaign.id)
+    .eq('referrer_user_id', userId)
+    .in('status', ['pending', 'qualified'])
+    .order('registered_at', { ascending: false })
+
+  const refereeIds = (referralRows ?? []).map((r) => r.referee_user_id as string)
+  const refereePhones = new Map<string, string | null>()
+  if (refereeIds.length > 0) {
+    const { data: refereeProfiles } = await admin
+      .from('profiles')
+      .select('id, phone')
+      .in('id', refereeIds)
+    for (const p of (refereeProfiles ?? []) as Array<{ id: string; phone: string | null }>) {
+      refereePhones.set(p.id, p.phone)
+    }
+  }
+
+  const myReferrals = (referralRows ?? []).map((r) => ({
+    id: r.id as string,
+    masked_phone: formatMaskedPhoneLast4(refereePhones.get(r.referee_user_id as string)) ?? '*••••',
+    status: r.status as 'pending' | 'qualified',
+    referrer_rewarded: Boolean(r.referrer_rewarded),
+    registered_at: r.registered_at as string,
+    qualified_at: (r.qualified_at as string | null) ?? null,
+  }))
+
   const { data: myReviews } = await admin
     .from('venue_reviews')
     .select(
@@ -437,6 +471,7 @@ export async function getGuestCampaignSummary(campaign: RaffleCampaign, userId: 
     referral_link: buildReferralLink(campaign.slug, referralCode),
     referrals_rewarded: referralsCount,
     referrals_limit: campaign.config.referral_max_rewarded,
+    my_referrals: myReferrals,
     spin_deadline_at: campaign.spin_deadline_at,
     starts_at: campaign.starts_at,
     ends_at: campaign.ends_at,

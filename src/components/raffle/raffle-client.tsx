@@ -40,6 +40,14 @@ export type GuestCampaignSummary = {
   referral_link: string
   referrals_rewarded: number
   referrals_limit: number
+  my_referrals?: Array<{
+    id: string
+    masked_phone: string
+    status: 'pending' | 'qualified'
+    referrer_rewarded: boolean
+    registered_at: string
+    qualified_at: string | null
+  }>
   spin_deadline_at: string
   starts_at: string
   ends_at: string
@@ -153,6 +161,8 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   const [reviewSuccess, setReviewSuccess] = useState<string | null>(null)
 
   const slug = me.campaign_slug
+  const pendingReferrals = (me.my_referrals ?? []).filter((r) => r.status === 'pending')
+  const qualifiedReferrals = (me.my_referrals ?? []).filter((r) => r.status === 'qualified')
 
   const wheelOdds = useMemo(
     () => computeWheelOdds(me.config.wheel_sectors),
@@ -952,6 +962,60 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
                     свой прокрут за первый визит.
                   </p>
                 ) : null}
+
+                {pendingReferrals.length > 0 || qualifiedReferrals.length > 0 ? (
+                  <div className="space-y-3 border-t border-neutral-100 pt-3">
+                    {pendingReferrals.length > 0 ? (
+                      <div>
+                        <p className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+                          Зарегистрировались — ждём визит ({pendingReferrals.length})
+                        </p>
+                        <ul className="mt-1.5 divide-y divide-neutral-100">
+                          {pendingReferrals.map((r) => (
+                            <li key={r.id} className="flex items-center justify-between gap-2 py-2">
+                              <span className="font-mono text-sm font-semibold text-neutral-900 tabular-nums">
+                                {r.masked_phone}
+                              </span>
+                              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                                Осталось сходить на КудаФест
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {qualifiedReferrals.length > 0 ? (
+                      <div>
+                        <p className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+                          Прокруты получены ({qualifiedReferrals.length})
+                        </p>
+                        <ul className="mt-1.5 divide-y divide-neutral-100">
+                          {qualifiedReferrals.map((r) => (
+                            <li key={r.id} className="flex items-center justify-between gap-2 py-2">
+                              <span className="font-mono text-sm font-semibold text-neutral-900 tabular-nums">
+                                {r.masked_phone}
+                              </span>
+                              {r.referrer_rewarded ? (
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                                  ✓ +{formatSpinsCount(me.config.referral_spins)}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-500">
+                                  Сверх лимита
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+                    Пока никто не зарегистрировался по вашей ссылке.
+                  </p>
+                )}
               </Card>
 
               <Card padding="lg" className="space-y-3">

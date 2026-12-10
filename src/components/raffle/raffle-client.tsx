@@ -117,10 +117,6 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   const [leaderboard, setLeaderboard] = useState<LeaderboardPayload>(initialLeaderboard)
   const [tab, setTab] = useState<TabKey>('wheel')
 
-  // Экран «Участвовать» (без галочек — подтверждение по кнопке)
-  const [joining, setJoining] = useState(false)
-  const [joinError, setJoinError] = useState<string | null>(null)
-
   // Настройки согласий и баннер обновления правил
   const [savingConsent, setSavingConsent] = useState(false)
   const [dismissingNotice, setDismissingNotice] = useState(false)
@@ -230,29 +226,6 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
     }
   }, [slug])
 
-  async function handleJoin() {
-    setJoining(true)
-    setJoinError(null)
-    try {
-      const res = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      })
-      const data = (await res.json()) as { ok?: boolean; summary?: GuestCampaignSummary; error?: string }
-      if (!res.ok) {
-        setJoinError(data.error ?? 'Не удалось присоединиться к акции.')
-        return
-      }
-      if (data.summary) setMe(data.summary)
-      void refreshData()
-    } catch {
-      setJoinError('Ошибка сети. Попробуйте ещё раз.')
-    } finally {
-      setJoining(false)
-    }
-  }
-
   async function handleTogglePublicityConsent(nextValue: boolean) {
     setSavingConsent(true)
     try {
@@ -289,7 +262,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
   }
 
   async function handleSpin() {
-    if (spinning || me.spins_available <= 0 || me.status !== 'active' || !me.rules_accepted) return
+    if (spinning || me.spins_available <= 0 || me.status !== 'active') return
     setSpinning(true)
     setSpinError(null)
     setSpinBanner(null)
@@ -300,6 +273,21 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
     try {
+      if (!me.rules_accepted) {
+        const joinRes = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        })
+        if (!joinRes.ok) {
+          const joinData = (await joinRes.json().catch(() => ({}))) as { error?: string }
+          setSpinError(joinData.error ?? 'Не удалось подтвердить участие в акции.')
+          setSpinning(false)
+          return
+        }
+        setMe((prev) => ({ ...prev, rules_accepted: true, age_confirmed: true }))
+      }
+
       const res = await fetch(`/api/campaigns/${encodeURIComponent(slug)}/spin`, {
         method: 'POST',
         headers: {
@@ -768,77 +756,8 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
         </Card>
       ) : null}
 
-      {/* Экран «Участвовать» (без галочек — подтверждение по кнопке) */}
-      {!me.rules_accepted && !me.disqualified ? (
-        <Card padding="lg" className="space-y-4">
-          <h2 className="text-lg font-semibold text-neutral-900">{rulesBlocks.title}</h2>
-
-          {me.spins_available > 0 ? (
-            <div className="rounded-xl bg-[#FFF3F1] px-4 py-3 text-sm text-[#991B1B]">
-              У вас уже накоплено <strong>{formatSpinsCount(me.spins_available)}</strong>. Нажмите
-              кнопку ниже, чтобы открыть колесо и крутить!
-            </div>
-          ) : (
-            <p className="text-xs text-neutral-500">
-              Прокруты за визиты, друзей и отзывы начисляются автоматически — нажмите «Участвовать»,
-              чтобы открыть колесо.
-            </p>
-          )}
-
-          {/* Полный утверждённый текст правил (раздел 16.1) */}
-          <div className="space-y-3 rounded-2xl bg-neutral-50 p-4 text-sm leading-relaxed text-neutral-700">
-            <p className="font-medium text-neutral-900">{rulesBlocks.intro}</p>
-            <div>
-              <p className="font-semibold text-neutral-900">Как получить прокруты:</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
-                {rulesBlocks.howToEarn.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
-            </div>
-            <p>{rulesBlocks.wheelAndOdds}</p>
-            <div>
-              <p className="font-semibold text-neutral-900">Призы:</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
-                {rulesBlocks.prizesBullets.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
-            </div>
-            <p className="text-xs text-neutral-600">{rulesBlocks.fairPlay}</p>
-            <div className="border-t border-neutral-200 pt-2 text-xs text-neutral-600">
-              <p>{rulesBlocks.organizerLine}</p>
-            </div>
-          </div>
-
-          <p className="text-xs leading-relaxed text-neutral-500">
-            {CAMPAIGN_COPY.joinDisclaimerTemplate(me.config.min_age)}
-            {fullRulesHref ? (
-              <>
-                {' '}
-                <a
-                  href={fullRulesHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-[#DC4F40] underline"
-                >
-                  Полные правила
-                </a>
-              </>
-            ) : null}
-          </p>
-
-          {joinError ? <p className="text-sm text-red-600">{joinError}</p> : null}
-
-          <Button onClick={handleJoin} disabled={joining} className="w-full" size="lg">
-            {joining ? 'Открываем…' : 'Участвовать и открыть колесо'}
-          </Button>
-        </Card>
-      ) : null}
-
-      {/* Вкладки основного экрана */}
-      {me.rules_accepted ? (
-        <>
+      {/* Вкладки основного экрана (колесо открывается сразу, без промежуточного экрана правил) */}
+      <>
           <div className="grid grid-cols-5 gap-1 rounded-2xl bg-neutral-100 p-1">
             {(
               [
@@ -961,6 +880,20 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
                 {me.config.wheel_sectors.length} равных секторов: от 1 до 5 баллов. Результат
                 выбирается сервером случайно и честно.
               </p>
+
+              {!me.rules_accepted ? (
+                <p className="text-xs leading-relaxed text-neutral-500">
+                  Нажимая «Крутить колесо», вы подтверждаете возраст {me.config.min_age}+, принимаете{' '}
+                  <button
+                    type="button"
+                    onClick={() => setTab('rules')}
+                    className="font-medium text-[#DC4F40] underline underline-offset-2"
+                  >
+                    правила
+                  </button>{' '}
+                  акции и соглашаетесь на обработку персональных данных.
+                </p>
+              ) : null}
             </Card>
           ) : null}
 
@@ -1262,26 +1195,28 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
           {tab === 'rules' ? (
             <div className="space-y-4">
               {/* Настройка отзыва/выдачи publicity_consent */}
-              <Card padding="lg" className="space-y-2">
-                <h2 className="text-base font-semibold text-neutral-900">Настройки участия</h2>
-                <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-800">
-                  <input
-                    type="checkbox"
-                    checked={me.publicity_consent}
-                    disabled={savingConsent}
-                    onChange={(e) => handleTogglePublicityConsent(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-[#DC4F40]"
-                  />
-                  <span>
-                    {CAMPAIGN_COPY.consentPublicityText}
-                    <span className="mt-0.5 block text-xs text-neutral-500">
-                      Если снять галочку, имя сразу скрывается и в рейтинге/итогах показывается «
-                      {formatMaskedPhoneLast4(me.phone) ?? `Участник ${me.participant_number ?? 'XXXX'}`}
-                      ».
+              {me.rules_accepted ? (
+                <Card padding="lg" className="space-y-2">
+                  <h2 className="text-base font-semibold text-neutral-900">Настройки участия</h2>
+                  <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-800">
+                    <input
+                      type="checkbox"
+                      checked={me.publicity_consent}
+                      disabled={savingConsent}
+                      onChange={(e) => handleTogglePublicityConsent(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 accent-[#DC4F40]"
+                    />
+                    <span>
+                      {CAMPAIGN_COPY.consentPublicityText}
+                      <span className="mt-0.5 block text-xs text-neutral-500">
+                        Если снять галочку, имя сразу скрывается и в рейтинге/итогах показывается «
+                        {formatMaskedPhoneLast4(me.phone) ?? `Участник ${me.participant_number ?? 'XXXX'}`}
+                        ».
+                      </span>
                     </span>
-                  </span>
-                </label>
-              </Card>
+                  </label>
+                </Card>
+              ) : null}
 
               {/* Текст правил (раздел 16.1) и реквизиты организатора (раздел 4) */}
               <Card padding="lg" className="space-y-3 text-sm leading-relaxed text-neutral-700">
@@ -1342,8 +1277,7 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
               </Card>
             </div>
           ) : null}
-        </>
-      ) : null}
+      </>
 
       {/* Ссылка на итоги и проверку честности */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-4 text-xs text-neutral-500">

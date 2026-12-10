@@ -75,7 +75,7 @@ export async function GET(
         r.rank,
         r.participantId,
         r.participantNumber,
-        maskParticipantName(r.displayName, r.participantNumber, r.publicityConsent),
+        maskParticipantName(r.displayName, r.participantNumber, r.publicityConsent, r.phone),
         r.points,
         r.reachedAt,
         r.firstActionAt,

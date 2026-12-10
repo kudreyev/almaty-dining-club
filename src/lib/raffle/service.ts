@@ -226,6 +226,7 @@ export async function loadCampaignRankedEntries(campaignId: string): Promise<Ran
       userId: p.user_id,
       participantNumber: Number(p.participant_number),
       displayName: prof.display_name,
+      phone: prof.phone,
       publicityConsent: Boolean(p.publicity_consent),
       points: stats.points,
       reachedAt: stats.reachedAt,
@@ -245,7 +246,12 @@ export async function getLeaderboardPayload(args: {
   const ranked = await loadCampaignRankedEntries(args.campaign.id)
   const top = ranked.slice(0, limit).map((e) => ({
     rank: e.rank,
-    display_name: maskParticipantName(e.displayName, e.participantNumber, e.publicityConsent),
+    display_name: maskParticipantName(
+      e.displayName,
+      e.participantNumber,
+      e.publicityConsent,
+      e.phone,
+    ),
     points: e.points,
   }))
 
@@ -273,6 +279,7 @@ export async function getLeaderboardPayload(args: {
             meEntry.displayName,
             meEntry.participantNumber,
             meEntry.publicityConsent,
+            meEntry.phone,
           ),
           points_to_top_n: pointsToTopN,
         }
@@ -1141,7 +1148,7 @@ async function loadSnapshotEntriesWithUsers(
   const ids = parsed.map((p) => p.participantId)
   const { data: pRows } = await admin
     .from('raffle_participants')
-    .select('id, user_id, participant_number, publicity_consent, profiles(display_name)')
+    .select('id, user_id, participant_number, publicity_consent, profiles(phone, display_name)')
     .eq('campaign_id', campaignId)
     .in('id', ids)
 
@@ -1151,6 +1158,7 @@ async function loadSnapshotEntriesWithUsers(
       userId: string
       participantNumber: number
       displayName: string | null
+      phone: string | null
       publicityConsent: boolean
     }
   >()
@@ -1159,13 +1167,17 @@ async function loadSnapshotEntriesWithUsers(
     user_id: string
     participant_number: number
     publicity_consent: boolean | null
-    profiles: { display_name: string | null } | Array<{ display_name: string | null }> | null
+    profiles:
+      | { phone: string | null; display_name: string | null }
+      | Array<{ phone: string | null; display_name: string | null }>
+      | null
   }>) {
     const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles
     metaById.set(r.id, {
       userId: r.user_id,
       participantNumber: Number(r.participant_number),
       displayName: prof?.display_name ?? null,
+      phone: prof?.phone ?? null,
       publicityConsent: Boolean(r.publicity_consent),
     })
   }
@@ -1179,6 +1191,7 @@ async function loadSnapshotEntriesWithUsers(
         userId: m.userId,
         participantNumber: m.participantNumber,
         displayName: m.displayName,
+        phone: m.phone,
         publicityConsent: m.publicityConsent,
         points: p.points,
         reachedAt: p.reachedAt,
@@ -1541,7 +1554,7 @@ export async function loadPublicResults(campaign: RaffleCampaign) {
   const { data: winners } = await admin
     .from('raffle_winners')
     .select(
-      'id, participant_id, prize_type, prize_name, rank, draw_index, points, status, raffle_participants(participant_number, publicity_consent, profiles(display_name))',
+      'id, participant_id, prize_type, prize_name, rank, draw_index, points, status, raffle_participants(participant_number, publicity_consent, profiles(phone, display_name))',
     )
     .eq('draw_id', draw.id)
     .in('status', ['verified', 'awarded'])
@@ -1562,12 +1575,18 @@ export async function loadPublicResults(campaign: RaffleCampaign) {
       | {
           participant_number: number
           publicity_consent: boolean | null
-          profiles: { display_name: string | null } | Array<{ display_name: string | null }> | null
+          profiles:
+            | { phone: string | null; display_name: string | null }
+            | Array<{ phone: string | null; display_name: string | null }>
+            | null
         }
       | Array<{
           participant_number: number
           publicity_consent: boolean | null
-          profiles: { display_name: string | null } | Array<{ display_name: string | null }> | null
+          profiles:
+            | { phone: string | null; display_name: string | null }
+            | Array<{ phone: string | null; display_name: string | null }>
+            | null
         }>
       | null
   }
@@ -1590,6 +1609,7 @@ export async function loadPublicResults(campaign: RaffleCampaign) {
         prof?.display_name,
         Number(part?.participant_number ?? 0),
         Boolean(part?.publicity_consent),
+        prof?.phone,
       ),
     }
   })

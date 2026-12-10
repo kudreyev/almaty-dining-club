@@ -85,7 +85,12 @@ export default async function AdminRaffleParticipantsPage({ params, searchParams
         participant_number: Number(p.participant_number),
         phone: prof?.phone ?? '',
         display_name: prof?.display_name ?? null,
-        masked_name: maskParticipantName(prof?.display_name, Number(p.participant_number), pubConsent),
+        masked_name: maskParticipantName(
+          prof?.display_name,
+          Number(p.participant_number),
+          pubConsent,
+          prof?.phone,
+        ),
         publicity_consent: pubConsent,
         rules_version: (p.rules_version as string | null) ?? null,
         rules_accepted_at: (p.rules_accepted_at as string | null) ?? null,

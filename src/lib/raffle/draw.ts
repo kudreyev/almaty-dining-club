@@ -6,6 +6,7 @@ export type SnapshotEntry = {
   userId: string
   participantNumber: number
   displayName?: string | null
+  phone?: string | null
   publicityConsent?: boolean
   points: number
   /** Время последнего засчитанного (status = spun) прокрута. */

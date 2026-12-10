@@ -30,23 +30,34 @@ export function formatKzt(value: number): string {
 }
 
 /**
+ * Маскированный номер по последним 4 цифрам: «+77773077279» → «*7279».
+ */
+export function formatMaskedPhoneLast4(phone: string | null | undefined): string | null {
+  const digits = normalizePhoneDigits(phone)
+  if (digits.length < 4) return null
+  return `*${digits.slice(-4)}`
+}
+
+/**
  * Отображение имени участника в рейтинге и публичных итогах (раздел 9.5):
- * - Если publicityConsent !== true → всегда «Участник {short_id}».
+ * - Если publicityConsent !== true → «*1234» (последние 4 цифры телефона) или «Участник {short_id}».
  * - Если publicityConsent === true:
  *   «Айгерим Касымова» → «Айгерим К.»
  *   «Айгерим» → «Айгерим»
- *   пустое имя → «Участник {short_id}»
+ *   пустое имя → «*1234» или «Участник {short_id}»
  */
 export function maskParticipantName(
   displayName: string | null | undefined,
   participantNumber: number,
   publicityConsent = false,
+  phone?: string | null,
 ): string {
+  const fallbackLabel = formatMaskedPhoneLast4(phone) ?? `Участник ${participantNumber}`
   if (!publicityConsent) {
-    return `Участник ${participantNumber}`
+    return fallbackLabel
   }
   const trimmed = (displayName ?? '').trim().replace(/\s+/g, ' ')
-  if (!trimmed) return `Участник ${participantNumber}`
+  if (!trimmed) return fallbackLabel
   const parts = trimmed.split(' ')
   if (parts.length === 1) return parts[0].slice(0, 24)
   const first = parts[0].slice(0, 20)

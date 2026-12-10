@@ -267,6 +267,7 @@ export default async function AdminRaffleDrawPage({ params, searchParams }: Page
                           prof?.display_name,
                           Number(part?.participant_number ?? 0),
                           Boolean(part?.publicity_consent),
+                          prof?.phone,
                         )}
                       </span>
                       <span className="font-mono text-xs text-gray-500">{prof?.phone ?? '—'}</span>

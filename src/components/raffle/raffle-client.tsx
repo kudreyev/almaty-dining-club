@@ -9,6 +9,7 @@ import { RaffleWheel, computeNextWheelRotation } from './raffle-wheel'
 import {
   formatAlmatyDate,
   formatDaysCount,
+  formatMaskedPhoneLast4,
   formatPointsCount,
   formatSpinsCount,
 } from '@/lib/raffle/format'
@@ -1203,8 +1204,9 @@ export function RaffleClient({ initialMe, initialLeaderboard, venuesHref }: Prop
                   <span>
                     {CAMPAIGN_COPY.consentPublicityText}
                     <span className="mt-0.5 block text-xs text-neutral-500">
-                      Если снять галочку, имя сразу скрывается и в рейтинге/итогах показывается
-                      «Участник {me.participant_number ?? 'XXXX'}».
+                      Если снять галочку, имя сразу скрывается и в рейтинге/итогах показывается «
+                      {formatMaskedPhoneLast4(me.phone) ?? `Участник ${me.participant_number ?? 'XXXX'}`}
+                      ».
                     </span>
                   </span>
                 </label>

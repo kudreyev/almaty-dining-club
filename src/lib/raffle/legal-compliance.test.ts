@@ -158,9 +158,11 @@ describe('legal compliance — acceptance criteria (v1.1)', () => {
 
   it('masks participant name strictly based on publicity_consent', () => {
     expect(maskParticipantName('Айгерим Касымова', 4821, false)).toBe('Участник 4821')
+    expect(maskParticipantName('Айгерим Касымова', 4821, false, '+77773071234')).toBe('*1234')
     expect(maskParticipantName('Айгерим Касымова', 4821, true)).toBe('Айгерим К.')
     expect(maskParticipantName('Айгерим', 4821, true)).toBe('Айгерим')
     expect(maskParticipantName('', 4821, true)).toBe('Участник 4821')
+    expect(maskParticipantName('', 4821, true, '+77066679432')).toBe('*9432')
   })
 
   it('validates disqualify reason codes and requires comment for "other"', () => {

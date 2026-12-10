@@ -260,7 +260,7 @@ begin
   where campaign_id = p_campaign_id
     and user_id = p_user_id
     and status = 'available'
-  order by created_at asc
+  order by granted_at asc
   limit 1
   for update skip locked;
 

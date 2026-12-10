@@ -378,10 +378,19 @@ export class SupabaseRaffleStore implements RaffleStore {
     }
 
     if (!res?.ok) {
-      const reason = (res?.reason ?? 'no_spins') as Extract<
-        SpinExecutionOutcome,
-        { ok: false }
-      >['reason']
+      const reasonMap: Record<
+        string,
+        Extract<SpinExecutionOutcome, { ok: false }>['reason']
+      > = {
+        rules_not_accepted: 'rules_not_accepted',
+        disqualified: 'disqualified',
+        ineligible: 'ineligible',
+        spin_deadline_passed: 'deadline_passed',
+        deadline_passed: 'deadline_passed',
+        no_spins_available: 'no_spins',
+        no_spins: 'no_spins',
+      }
+      const reason = reasonMap[res?.reason ?? ''] ?? 'no_spins'
       return { ok: false, reason }
     }
 

@@ -3,7 +3,7 @@
  * Новая версия ждёт (waiting), пока пользователь не нажмёт «Обновить» в плашке:
  * страница шлёт postMessage({ type: 'SKIP_WAITING' }) и перезагружается.
  */
-const CACHE_VERSION = 'kudaclub-300579f2b345'
+const CACHE_VERSION = 'kudaclub-37a1c3b76701'
 const SHELL_CACHE = `${CACHE_VERSION}-shell`
 const PAGES_CACHE = `${CACHE_VERSION}-pages`
 

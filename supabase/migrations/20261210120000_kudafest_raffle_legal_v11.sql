@@ -1,52 +1,10 @@
--- Акция КудаКлаба на КудаФесте: обновление схемы до v1.1 (после юридической проверки).
--- Безопасная идемпотентная delta-миграция поверх 20261209120000_kudafest_raffle.sql:
---   • добавляет роль finance (profiles.is_finance, profiles.role = 'finance', is_profile_finance);
---   • переименовывает tickets -> points в raffle_spins и raffle_winners;
---   • добавляет поля согласий, версии правил и коды причин снятия в raffle_participants;
---   • добавляет поля призов и шифрованного ИИН в raffle_winners;
---   • обновляет RLS-политики (включая доступ finance и скрытие чужих строк в raffle_winners);
---   • создаёт неизменяемый журнал raffle_admin_audit (append-only);
---   • пересоздаёт RPC raffle_spin_atomic с параметром p_points и проверкой age_confirmed_at.
+-- Акция КудаКлаба на КудаФесте: обновление схемы до финальной v1.1 (без ИИН — привязка только по номеру телефона).
+-- Полностью идемпотентная миграция: безопасно запускать поверх любой предыдущей версии
+-- (и поверх 20261209120000_kudafest_raffle.sql, и поверх более ранней версии v1.1 с ИИН/finance).
+-- Существующие данные (кампании, участники, визиты, прокруты, баллы) сохраняются.
 
 -- ---------------------------------------------------------------------------
--- 1) Роль finance в profiles
--- ---------------------------------------------------------------------------
-alter table public.profiles
-  add column if not exists is_finance boolean not null default false;
-
-alter table public.profiles
-  drop constraint if exists profiles_role_check;
-alter table public.profiles
-  add constraint profiles_role_check
-  check (role in ('user', 'admin', 'finance'));
-
-create or replace function public.is_profile_finance(p_uid uuid)
-returns boolean
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select exists (
-    select 1
-    from public.profiles
-    where id = p_uid
-      and (role = 'finance' or is_finance = true)
-  );
-$$;
-
--- ---------------------------------------------------------------------------
--- 2) RLS-политика для raffle_campaigns (доступ finance на чтение)
--- ---------------------------------------------------------------------------
-drop policy if exists "raffle_campaigns_admin_all" on public.raffle_campaigns;
-create policy "raffle_campaigns_admin_all"
-  on public.raffle_campaigns
-  for all
-  using (public.is_profile_admin(auth.uid()) or public.is_profile_finance(auth.uid()))
-  with check (public.is_profile_admin(auth.uid()));
-
--- ---------------------------------------------------------------------------
--- 3) Расширение raffle_participants: согласия, версия правил, причины снятия
+-- 1) Расширение raffle_participants: согласия, версия правил, причины снятия
 -- ---------------------------------------------------------------------------
 alter table public.raffle_participants
   add column if not exists rules_version text,
@@ -75,18 +33,8 @@ alter table public.raffle_participants
     )
   );
 
-drop policy if exists "raffle_participants_own_read" on public.raffle_participants;
-create policy "raffle_participants_own_read"
-  on public.raffle_participants
-  for select
-  using (
-    auth.uid() = user_id
-    or public.is_profile_admin(auth.uid())
-    or public.is_profile_finance(auth.uid())
-  );
-
 -- ---------------------------------------------------------------------------
--- 4) Переименование tickets -> points в raffle_spins и raffle_winners
+-- 2) Переименование tickets -> points в raffle_spins и raffle_winners (если ещё tickets)
 -- ---------------------------------------------------------------------------
 do $$
 begin
@@ -124,37 +72,22 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 5) Расширение raffle_winners и обновление RLS для draws/winners
+-- 3) Обновление raffle_winners (приз и подтверждение получения; убираем лишние колонки ИИН, если были)
 -- ---------------------------------------------------------------------------
-drop policy if exists "raffle_draws_admin_all" on public.raffle_draws;
-create policy "raffle_draws_admin_all"
-  on public.raffle_draws
-  for all
-  using (public.is_profile_admin(auth.uid()) or public.is_profile_finance(auth.uid()))
-  with check (public.is_profile_admin(auth.uid()));
-
 alter table public.raffle_winners
   add column if not exists prize_name text,
   add column if not exists prize_value_kzt integer not null default 0,
   add column if not exists claim_deadline_at timestamptz,
   add column if not exists claim_full_name text,
-  add column if not exists claim_iin_encrypted text,
-  add column if not exists claim_birth_date date,
   add column if not exists claim_submitted_at timestamptz,
   add column if not exists awarded_at timestamptz;
 
-drop policy if exists "raffle_winners_public_read" on public.raffle_winners;
-create policy "raffle_winners_public_read"
-  on public.raffle_winners
-  for select
-  using (
-    auth.uid() = user_id
-    or public.is_profile_admin(auth.uid())
-    or public.is_profile_finance(auth.uid())
-  );
+alter table public.raffle_winners
+  drop column if exists claim_iin_encrypted,
+  drop column if exists claim_birth_date;
 
 -- ---------------------------------------------------------------------------
--- 6) Неизменяемый журнал действий админов (append-only)
+-- 4) Неизменяемый журнал действий админов (append-only)
 -- ---------------------------------------------------------------------------
 create table if not exists public.raffle_admin_audit (
   id uuid primary key default gen_random_uuid(),
@@ -173,12 +106,6 @@ create index if not exists raffle_admin_audit_campaign_idx
 
 alter table public.raffle_admin_audit enable row level security;
 
-drop policy if exists "raffle_admin_audit_read" on public.raffle_admin_audit;
-create policy "raffle_admin_audit_read"
-  on public.raffle_admin_audit
-  for select
-  using (public.is_profile_admin(auth.uid()) or public.is_profile_finance(auth.uid()));
-
 create or replace function public.prevent_raffle_audit_mutation()
 returns trigger
 language plpgsql
@@ -194,7 +121,47 @@ create trigger raffle_admin_audit_no_update
   for each row execute function public.prevent_raffle_audit_mutation();
 
 -- ---------------------------------------------------------------------------
--- 7) Пересоздание RPC raffle_spin_atomic (p_tickets -> p_points + age_confirmed_at)
+-- 5) Приведение RLS-политик к чистой схеме (только user + admin, без finance)
+-- ---------------------------------------------------------------------------
+drop policy if exists "raffle_campaigns_admin_all" on public.raffle_campaigns;
+create policy "raffle_campaigns_admin_all"
+  on public.raffle_campaigns
+  for all
+  using (public.is_profile_admin(auth.uid()))
+  with check (public.is_profile_admin(auth.uid()));
+
+drop policy if exists "raffle_participants_own_read" on public.raffle_participants;
+create policy "raffle_participants_own_read"
+  on public.raffle_participants
+  for select
+  using (auth.uid() = user_id or public.is_profile_admin(auth.uid()));
+
+drop policy if exists "raffle_draws_admin_all" on public.raffle_draws;
+create policy "raffle_draws_admin_all"
+  on public.raffle_draws
+  for all
+  using (public.is_profile_admin(auth.uid()))
+  with check (public.is_profile_admin(auth.uid()));
+
+drop policy if exists "raffle_winners_public_read" on public.raffle_winners;
+create policy "raffle_winners_public_read"
+  on public.raffle_winners
+  for select
+  using (auth.uid() = user_id or public.is_profile_admin(auth.uid()));
+
+drop policy if exists "raffle_admin_audit_read" on public.raffle_admin_audit;
+create policy "raffle_admin_audit_read"
+  on public.raffle_admin_audit
+  for select
+  using (public.is_profile_admin(auth.uid()));
+
+-- Убираем артефакты роли finance, если ранее запускалась версия с ИИН
+drop function if exists public.is_profile_finance(uuid);
+alter table public.profiles
+  drop column if exists is_finance;
+
+-- ---------------------------------------------------------------------------
+-- 6) Пересоздание RPC raffle_spin_atomic (p_points)
 -- ---------------------------------------------------------------------------
 drop function if exists public.raffle_spin_atomic(
   uuid,
@@ -273,7 +240,6 @@ begin
   where campaign_id = p_campaign_id
     and user_id = p_user_id;
 
-  -- Оба обязательных согласия должны быть приняты (возраст + правила/ПДн).
   if not found
      or v_participant.rules_accepted_at is null
      or v_participant.age_confirmed_at is null then
